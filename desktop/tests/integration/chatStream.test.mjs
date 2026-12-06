@@ -9,27 +9,29 @@
 //
 // 存储依赖用与 tests/apiStreaming.test.mjs 相同的 Module._load 打桩（api.js 经
 // storage/apiConfigs.js 取当前配置）；其余模块（协议、超时、i18n）都是纯逻辑。
+//
+// 转译用 esbuild 而不是 babel：CI 的桌面 job 只在 desktop/ 里 `npm ci`，父目录的
+// node_modules 不存在，而 @babel/core 只装在手机根的 devDependencies 里——本机
+// 能向上解析到、CI 必报 MODULE_NOT_FOUND（2026-12 实际发生）。esbuild 是 desktop
+// 声明的依赖，其余集成测试也用它，测试环境因此自洽。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import Module from 'node:module';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { transformSync } from 'esbuild';
 
 import { createHttpProxy } from '../../electron/ipc/http.js';
 import { createXHRFactory } from '../../src/platform/xhr.js';
 
-const require = createRequire(import.meta.url);
-const babel = require('@babel/core');
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 const sourcePath = path.join(REPO_ROOT, 'src', 'network', 'api.js');
-const transformed = babel.transformSync(fs.readFileSync(sourcePath, 'utf8'), {
-  babelrc: false,
-  configFile: false,
-  filename: sourcePath,
-  presets: [[require.resolve('@babel/preset-env'), { targets: { node: 'current' }, modules: 'commonjs' }]],
+const transformed = transformSync(fs.readFileSync(sourcePath, 'utf8'), {
+  loader: 'js',
+  format: 'cjs',
+  sourcefile: sourcePath,
 }).code;
 
 let activeConfig = null;
