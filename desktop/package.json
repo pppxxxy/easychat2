@@ -9,10 +9,10 @@
     "dev": "vite",
     "build": "vite build",
     "dist": "node scripts/dist-desktop.mjs",
-    "test": "node --test \"tests/**/*.test.mjs\"",
+    "test": "node --import ./tests/hooks/registerDesktopResolve.mjs --test \"tests/**/*.test.mjs\"",
     "smoke": "vite build && node scripts/smoke.mjs",
     "smoke:kilo": "vite build && node scripts/smoke-kilo.mjs",
-    "test:coverage": "c8 --check-coverage --lines 60 --reporter=text --include=src/render/*.js --include=src/chat/usageView.js --include=src/chat/branchNav.js --include=src/character/libraryView.js --include=src/memory/memoryListView.js --include=src/group/groupModel.js --include=src/chat/greetingView.js --include=src/chat/greetingRequest.js --include=src/attachments/mediaFile.js --include=src/stickers/stickerImage.js --include=src/platform/fileSystem.js --include=src/platform/fileNext.js --include=src/platform/asyncStorage.js --include=src/platform/mediaUrl.js --include=src/platform/xhr.js --include=src/platform/secureStore.js --include=src/platform/bridge.js --include=electron/paths.js --include=electron/ipc/kv.js --include=electron/ipc/fs.js --include=electron/ipc/secret.js --include=electron/ipc/http.js --include=electron/ipc/media.js --include=electron/ipc/mediaPick.js --include=electron/ipc/backupFiles.js node --test \"tests/**/*.test.mjs\""
+    "test:coverage": "c8 --check-coverage --lines 60 --reporter=text --include=src/render/*.js --include=src/chat/usageView.js --include=src/chat/branchNav.js --include=src/character/libraryView.js --include=src/memory/memoryListView.js --include=src/group/groupModel.js --include=src/chat/greetingView.js --include=src/chat/greetingRequest.js --include=src/attachments/mediaFile.js --include=src/stickers/stickerImage.js --include=src/platform/fileSystem.js --include=src/platform/fileNext.js --include=src/platform/asyncStorage.js --include=src/platform/mediaUrl.js --include=src/platform/xhr.js --include=src/platform/secureStore.js --include=src/platform/bridge.js --include=electron/paths.js --include=electron/ipc/kv.js --include=electron/ipc/fs.js --include=electron/ipc/secret.js --include=electron/ipc/http.js --include=electron/ipc/media.js --include=electron/ipc/mediaPick.js --include=electron/ipc/backupFiles.js node --import ./tests/hooks/registerDesktopResolve.mjs --test \"tests/**/*.test.mjs\""
   },
   "dependencies": {},
   "devDependencies": {
@@ -24,7 +24,10 @@
     "electron": "^33.0.0",
     "electron-builder": "^24.13.3",
     "esbuild": "^0.21.5",
+    "fflate": "^0.8.3",
+    "isomorphic-git": "^1.45.3",
     "parsecard": "^2.0.4",
+    "text-encoding": "^0.7.0",
     "vite": "^5.4.0"
   },
   "build": {

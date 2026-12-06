@@ -7,6 +7,10 @@
 //    文件，因此用自定义 esbuild 插件（enforce: 'pre'）把非 node_modules 的 .js
 //    统一按 jsx loader 转译，jsx: 'automatic' 使用 react/jsx-runtime。
 // 新增共享层依赖必须在上表登记别名，否则构建期报「无法解析」——这是有意设计的摩擦。
+// 例外是「纯逻辑的第三方包」（如 parsecard）：它们不需要平台替身，但导入方位于
+// desktop/ 之外，node 解析只会往**仓库根** node_modules 找——CI 的桌面 job 只装
+// desktop/，仓库根没有 node_modules，于是构建期直接「无法解析」（2026-12 第三次 CI 红）。
+// sharedBareDeps() 兜住这一类：共享层发起的裸包 import 一律从 desktop/node_modules 解析。
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transform } from 'esbuild';
@@ -14,6 +18,30 @@ import { defineConfig } from 'vite';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const platform = file => path.resolve(here, 'src', 'platform', file);
+
+// 共享层（desktop/ 之外）发起的裸包 import：从 desktop/node_modules 解析。
+// 别名表优先（this.resolve 会重跑整条解析链，alias 仍然先生效），
+// 所以这里只影响「没登记别名的第三方包」。
+function sharedBareDeps() {
+  const anchor = path.join(here, 'package.json');
+  const isBare = value => {
+    const s = String(value || '');
+    if (!s || s.startsWith('.') || s.startsWith('/') || s.startsWith('\0') || s.startsWith('#')) return false;
+    return !/^[a-z][a-z0-9+.-]*:/i.test(s);
+  };
+  return {
+    name: 'easychat2-shared-bare-deps',
+    enforce: 'pre',
+    async resolveId(source, importer) {
+      if (!importer || !isBare(source)) return null;
+      const file = String(importer).split('?')[0];
+      if (!path.isAbsolute(file)) return null; // 虚拟模块
+      if (file.includes(`${path.sep}node_modules${path.sep}`)) return null; // 第三方包内部自解析
+      if (file.startsWith(here + path.sep)) return null; // desktop 内部走默认解析即可
+      return this.resolve(source, anchor, { skipSelf: true });
+    },
+  };
+}
 
 // 共享层的 .js 里含 JSX（如 src/theme/ThemeContext.js 的 Provider JSX）。
 function jsxInJs() {
@@ -35,7 +63,7 @@ function jsxInJs() {
 
 export default defineConfig({
   base: './',
-  plugins: [jsxInJs()],
+  plugins: [sharedBareDeps(), jsxInJs()],
   esbuild: { jsx: 'automatic' },
   resolve: {
     // 共享层 src/** 位于 desktop/ 之外，node 解析会落到**仓库根** node_modules——
