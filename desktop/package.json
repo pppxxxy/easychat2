@@ -24,6 +24,7 @@
     "electron": "^33.0.0",
     "electron-builder": "^24.13.3",
     "esbuild": "^0.21.5",
+    "parsecard": "^2.0.4",
     "vite": "^5.4.0"
   },
   "build": {
