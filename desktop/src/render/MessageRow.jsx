@@ -194,6 +194,12 @@ export default function MessageRow({
       style={{ display: 'flex', justifyContent: isUser ? 'flex-end' : 'flex-start', marginBottom: 12 }}
       onContextMenu={event => {
         if (!onMenu || message.pending) return;
+        // 有文本选区就放行原生菜单（复制 / 查词 / 搜索）：桌面用户「选中一段再右键」
+        // 是常态，无条件劫持掉会很别扭。没选区才弹应用自己的消息菜单。
+        const selection = typeof window !== 'undefined' && typeof window.getSelection === 'function'
+          ? String(window.getSelection() || '')
+          : '';
+        if (selection.trim()) return;
         event.preventDefault();
         onMenu(message, { x: event.clientX + 2, y: event.clientY + 2 });
       }}
@@ -325,6 +331,7 @@ export default function MessageRow({
               {onRegenerate ? (
                 <button
                   type="button"
+                  className="ec-msg-actions"
                   onClick={() => onRegenerate(message.id)}
                   title={t('chat.bubble.regenerate')}
                   style={{
@@ -343,6 +350,7 @@ export default function MessageRow({
               {typeof onMenu === 'function' ? (
                 <button
                   type="button"
+                  className="ec-msg-actions"
                   onClick={event => {
                     event.stopPropagation();
                     const rect = event.currentTarget.getBoundingClientRect();
@@ -367,10 +375,12 @@ export default function MessageRow({
           {isUser && !message.pending && typeof onMenu === 'function' ? (
             <button
               type="button"
+              className="ec-msg-actions"
               onClick={event => {
                 event.stopPropagation();
                 const rect = event.currentTarget.getBoundingClientRect();
-                onMenu(message, { x: rect.left - 180, y: rect.bottom + 4 });
+                // 不再写死 -180：菜单自己会按视口夹取（MessageActionsMenu 的 left/top 计算）。
+                onMenu(message, { x: rect.left, y: rect.bottom + 4 });
               }}
               title={t('chat.bubble.moreA11y')}
               style={{

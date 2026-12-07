@@ -45,7 +45,9 @@ export const PICK_KINDS = Object.freeze({
     prefix: 'video',
     maxBytes: MAX_VIDEO_BYTES,
     extensions: VIDEO_EXTENSIONS,
-    multi: false,
+    // 桌面多选：手机受相册与内存限制单选，桌面对话框多选是默认预期
+    // （渲染层已有 MAX_VIDEO_ATTACHMENTS 的余量判断，多选时按余量截断）。
+    multi: true,
     filters: VIDEO_FILTERS,
   },
   text: {
@@ -53,7 +55,7 @@ export const PICK_KINDS = Object.freeze({
     prefix: 'text',
     maxBytes: MAX_TEXT_BYTES,
     extensions: TEXT_EXTENSIONS,
-    multi: false,
+    multi: true,
     filters: TEXT_FILTERS,
     readText: true,
   },

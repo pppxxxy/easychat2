@@ -61,7 +61,7 @@
 | 附件菜单 | `chat/AttachmentMenuModal.js` | `ChatComposer` 五个入口 + `attachments/CameraDialog.jsx` | 已对齐（S39 补拍照/拍视频：getUserMedia + canvas + MediaRecorder；与选文件走同一校验链路） |
 | 全屏输入 | `chat/FullScreenInputModal.js` | `chat/FullScreenInput.jsx` | 已对齐 |
 | 提及成员 | `chat/MentionPickerModal.js` | `group/MentionPicker.jsx` | 已对齐 |
-| 选择文本 | `chat/SelectionTextModal.js` | `MessageActionsMenu`（选择文本复制原文） | 已对齐 |
+| 选择文本 | `chat/SelectionTextModal.js` | 桌面正文**原生可选**（选中后右键走系统菜单复制）；另有 `MessageActionsMenu` 的「复制原文（Markdown）」 | 平台差异：手机的 SelectionTextModal 是为「触摸选不了文本」做的，桌面不需要；能力等价（可选中、可复制、可复制原文） |
 | 记忆总结面板 | `chat/MemorySummarySheet.js` | `chat/MemorySummaryPanel.jsx` | 已对齐 |
 | 本会话统计 | `chat/SessionStatsModal.js` | `chat/SessionStatsPanel.jsx` | 已对齐 |
 | 导出对话 | `chat/ConversationExportModal.js` | `chat/ConversationExportPanel.jsx` + `shareCardImage.js` | 平台差异：系统分享 → 「另存为」写盘 |
@@ -112,7 +112,7 @@
 | 角色预设 | `CharacterDetailScreen.js:1268` + `PresetPanel.js` | `CharacterEditScreen.jsx:594-685` | 已对齐 |
 | 全局预设 | `PresetPanel.js:359` | `settings/GlobalPresetCard.jsx` | 已对齐 |
 | 导入角色卡（文件） | `useCardTransfer.js` | `backup/services.js` + `DesktopApp` | 平台差异：SAF → 原生文件对话框 |
-| 剪贴板导入 | `useCardTransfer.js` | `character/CharacterShareDialog.jsx` | 已对齐 |
+| 剪贴板导入 | `useCardTransfer.js` | `character/CharacterShareDialog.jsx` | 已对齐（2026-12 修正：此前 preload 未暴露 clipboard.read，导入必然失败却标着「已对齐」） |
 | 开场白导入选择 | `GreetingPickerModal.js` | `chat/GreetingPicker.jsx` | 已对齐 |
 | 角色卡分享（二维码/分享码） | `character/CardShareModal.js` + `share/cardShare.js` | `character/CharacterShareDialog.jsx` + `CardSharePanel.jsx` | 已对齐 |
 | 角色卡导出 | `character/cardExporter.js` | `backup/services.js`（exportCharacterCard） | 已对齐 |

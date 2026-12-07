@@ -462,6 +462,9 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
         onScroll={onMessagesScroll}
         style={{ flex: 1, overflow: 'auto', padding: '16px 20px' }}
       >
+        {/* 消息列宽度上限：气泡宽度是容器百分比，2560px 宽屏下不加限制会一行 130+ 个汉字。
+            滚动条仍贴窗口右缘（外层容器保持满宽），只有内容列居中收窄。 */}
+        <div style={{ maxWidth: 1040, width: '100%', margin: '0 auto' }}>
         <MessageList
           messages={messages}
           windowSize={messageWindow.windowSize}
@@ -492,6 +495,7 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
           onDeleteBranch={target => branchesApi.remove(target)}
           branchDisabled={isSending || branchesApi.checkingOut}
         />
+        </div>
       </div>
       {dragOver ? (
         <div style={{

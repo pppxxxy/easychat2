@@ -524,6 +524,8 @@ export const chat = {
   'chat.bubble.selectMessage': '选择消息',
   'chat.bubble.reselect': '重选',
   'chat.bubble.selectText': '选择文本',
+  // 桌面：正文原生可选、右键即可复制；这一条是「复制 Markdown 原文」（与「复制」的纯文本不同）。
+  'chat.bubble.copyRaw': '复制原文（Markdown）',
   'chat.bubble.generateImage': '生成配图',
   'chat.bubble.regenerate': '重新生成',
   'chat.bubble.me': '我',

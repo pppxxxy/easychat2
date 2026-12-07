@@ -68,21 +68,33 @@ test('media:pick：超限/不支持的扩展名进入 errors，且不复制', as
   assert.equal(calls.copies.length, 0);
 });
 
-test('media:pick：视频单选，目标目录是 chat-videos', async () => {
-  const source = 'C:/tmp/movie.mov';
-  const { invoke, calls } = createHarness({ selected: [source], sizes: { [source]: 4096 } });
+test('media:pick：视频支持多选（桌面对话框默认预期），目标目录是 chat-videos', async () => {
+  const first = 'C:/tmp/movie.mov';
+  const second = 'C:/tmp/clip.mp4';
+  const { invoke, calls } = createHarness({
+    selected: [first, second],
+    sizes: { [first]: 4096, [second]: 2048 },
+  });
   const result = await invoke('video');
-  assert.deepEqual(calls.dialogOptions.properties, ['openFile']);
+  assert.deepEqual(calls.dialogOptions.properties, ['openFile', 'multiSelections']);
+  assert.equal(result.items.length, 2);
   assert.match(result.items[0].uri, /\/chat-videos\/video-/);
   assert.ok(result.items[0].uri.endsWith('.mov'));
+  assert.ok(result.items[1].uri.endsWith('.mp4'));
 });
 
-test('media:pick：文本按 base64 返回、不落盘', async () => {
-  const source = 'C:/tmp/note.md';
-  const { invoke, calls } = createHarness({ selected: [source], contents: { [source]: '# hello' } });
+test('media:pick：文本也支持多选，按 base64 返回、不落盘', async () => {
+  const first = 'C:/tmp/note.md';
+  const second = 'C:/tmp/data.csv';
+  const { invoke, calls } = createHarness({
+    selected: [first, second],
+    contents: { [first]: '# hello', [second]: 'a,b' },
+  });
   const result = await invoke('text');
-  assert.equal(result.items.length, 1);
+  assert.deepEqual(calls.dialogOptions.properties, ['openFile', 'multiSelections']);
+  assert.equal(result.items.length, 2);
   assert.equal(Buffer.from(result.items[0].base64, 'base64').toString('utf8'), '# hello');
+  assert.equal(Buffer.from(result.items[1].base64, 'base64').toString('utf8'), 'a,b');
   assert.equal(calls.copies.length, 0);
 });
 

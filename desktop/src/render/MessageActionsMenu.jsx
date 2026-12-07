@@ -90,9 +90,11 @@ export default function MessageActionsMenu({
       items.push({ key: 'broadcast', label: t('chat.bubble.broadcast'), onPress: () => onBroadcast(message) });
     }
     if (!isUser) {
+      // 手机这一条叫「选择文本」（进 SelectionTextModal）；桌面正文原生可选、右键就能复制，
+      // 所以这里保留的是它真正做的事——复制 Markdown 原文（与「复制」的纯文本不同）。
       items.push({
         key: 'copy-raw',
-        label: t('chat.bubble.selectText'),
+        label: t('chat.bubble.copyRaw'),
         onPress: async () => {
           try {
             await setStringAsync(maskSecrets(raw));

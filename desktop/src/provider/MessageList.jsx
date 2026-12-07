@@ -80,6 +80,8 @@ export default function MessageList({
             key={message.id || `${message.role}-${message.text}`}
             // 搜索跳转用：桌面不是虚拟列表，靠这个锚点 scrollIntoView。
             data-message-id={id}
+            // 悬停显隐操作按钮的钩子（见 styles/render.css 的 .ec-msg-actions）。
+            className="ec-msg"
             onClick={selecting && id ? () => onToggleSelect(id) : undefined}
             role={selecting ? 'button' : undefined}
             tabIndex={selecting ? 0 : undefined}

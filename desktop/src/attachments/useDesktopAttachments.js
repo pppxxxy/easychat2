@@ -23,6 +23,7 @@ import {
   getImageMime,
   getVideoMime,
   isImage,
+  isTextLike,
   isVideo,
   validateImageSize,
   validateVideoSize,
@@ -284,6 +285,32 @@ export default function useDesktopAttachments({
     return addImageFromUri({ name: file.name, uri, size: file.size }, guard);
   }, [addImageFromUri, addVideoFromUri, imageRoom, isSessionGuardCurrent, videoRoom]);
 
+  // 拖入/粘贴的文本文件：与「选文本文件」同一条链路（读字节 → 共享层解码 → 文本附件），
+  // 不落盘。此前拖进来的 txt/md 会被当成「仅支持图片」拒掉，而对话框里明明能选文本。
+  const importDroppedText = useCallback(async (file, guard) => {
+    if (Number(file.size) > MAX_TEXT_BYTES) {
+      Alert.alert(tRef.current('chat.attach.readFail.title'), tRef.current('chat.attach.readFail.tooLarge'));
+      return false;
+    }
+    let base64 = '';
+    try {
+      base64 = await readFileAsBase64(file);
+    } catch (error) {
+      Alert.alert(tRef.current('chat.attach.readFail.title'), tRef.current('common.error.retry'));
+      return false;
+    }
+    if (!isSessionGuardCurrent(guard)) return false;
+    try {
+      const bytes = Buffer.from(String(base64 || ''), 'base64');
+      const { text } = decodeBytes(new Uint8Array(bytes));
+      append([{ id: randomId('text'), kind: 'text', name: file.name, text }]);
+      return true;
+    } catch (error) {
+      Alert.alert(tRef.current('chat.attach.encoding.title'), tRef.current('chat.attach.encoding.body'));
+      return false;
+    }
+  }, [append, isSessionGuardCurrent]);
+
   const addFiles = useCallback(async fileList => {
     if (isSending || !ready) return;
     const guard = captureSessionGuard();
@@ -297,6 +324,8 @@ export default function useDesktopAttachments({
           await importDroppedFile(file, 'image', guard);
         } else if (isVideo(file.name, file.type)) {
           await importDroppedFile(file, 'video', guard);
+        } else if (isTextLike(file.name, file.type)) {
+          await importDroppedText(file, guard);
         } else {
           Alert.alert(tRef.current('chat.attach.unsupported.title'), tRef.current('chat.attach.unsupported.imageOnly'));
         }
@@ -304,7 +333,7 @@ export default function useDesktopAttachments({
     } finally {
       setLoading(false);
     }
-  }, [captureSessionGuard, importDroppedFile, isSending, isSessionGuardCurrent, ready]);
+  }, [captureSessionGuard, importDroppedFile, importDroppedText, isSending, isSessionGuardCurrent, ready]);
 
   const removeAttachment = useCallback(id => {
     if (isSending) return;

@@ -102,3 +102,17 @@
   0%, 100% { opacity: 0.25; transform: translateY(0); }
   50% { opacity: 1; transform: translateY(-2px); }
 }
+
+/* 消息操作按钮（↻ / ⋯）：默认隐藏，鼠标悬停或键盘聚焦到该行时出现。
+   手机是触摸，没有悬停，所以常驻；桌面常驻会在长会话里堆满视觉噪音。 */
+.ec-msg-actions {
+  opacity: 0;
+  transition: opacity 120ms ease-in;
+}
+.ec-msg:hover .ec-msg-actions,
+.ec-msg:focus-within .ec-msg-actions {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ec-msg-actions { transition: none; }
+}

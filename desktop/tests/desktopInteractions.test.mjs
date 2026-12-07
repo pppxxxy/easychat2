@@ -1,0 +1,79 @@
+// 桌面交互形态（不是功能对齐，是「像桌面」）：结构守卫。
+//
+// 这一批的共同点：手机的交互形态在桌面不成立，桌面用桌面自己的做法，而不是照抄。
+//   · 消息操作按钮：手机常驻（触摸没有悬停），桌面悬停显隐；
+//   · 右键：手机没有右键，桌面有选区时要放行原生菜单；
+//   · 消息列宽度：手机屏幕窄，桌面宽屏要封顶，否则一行 130 个汉字；
+//   · 拖放文本：桌面对话框能选文本，拖放却只收图片/视频是自相矛盾；
+//   · 「选择文本」是手机为触摸选不了文本做的，桌面文案要说人话。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const DESKTOP = path.resolve(HERE, '..');
+const read = (...parts) => fs.readFileSync(path.join(DESKTOP, ...parts), 'utf8');
+
+test('消息操作按钮悬停显隐：行容器与按钮都挂了 class，样式里有 hover/focus-within', () => {
+  const list = read('src', 'provider', 'MessageList.jsx');
+  assert.match(list, /className="ec-msg"/, '消息行容器要有 .ec-msg');
+
+  const row = read('src', 'render', 'MessageRow.jsx');
+  const count = (row.match(/className="ec-msg-actions"/g) || []).length;
+  assert.equal(count, 3, `三个操作按钮（助手 ↻ / 助手 ⋯ / 用户 ⋯）都要挂 class，实际 ${count}`);
+
+  const css = read('src', 'styles', 'render.css');
+  assert.match(css, /\.ec-msg-actions\s*\{\s*opacity:\s*0;/);
+  assert.match(css, /\.ec-msg:hover \.ec-msg-actions/);
+  assert.match(css, /\.ec-msg:focus-within \.ec-msg-actions/, '键盘聚焦也要能看见按钮');
+});
+
+test('有文本选区时放行原生右键菜单（不再无条件劫持）', () => {
+  const row = read('src', 'render', 'MessageRow.jsx');
+  assert.match(row, /window\.getSelection/, '要读选区');
+  assert.match(row, /if \(selection\.trim\(\)\) return;/, '有选区必须提前 return（不 preventDefault）');
+  // 仍然保留无选区时的应用菜单。
+  assert.match(row, /event\.preventDefault\(\);\s*onMenu\(message, \{ x: event\.clientX \+ 2/);
+});
+
+test('用户消息的 ⋯ 不再写死 -180 偏移（菜单自己按视口夹取）', () => {
+  const row = read('src', 'render', 'MessageRow.jsx');
+  assert.doesNotMatch(row, /rect\.left - 180/);
+  const menu = read('src', 'render', 'MessageActionsMenu.jsx');
+  assert.match(menu, /Math\.min\(Math\.max\(8, anchor\.x\), Math\.max\(8, window\.innerWidth - 220\)\)/);
+});
+
+test('消息列有宽度上限并居中（宽屏不拉成一行 130 个汉字）', () => {
+  const pane = read('src', 'provider', 'ChatPane.jsx');
+  assert.match(pane, /maxWidth: 1040, width: '100%', margin: '0 auto'/);
+  // 滚动容器本身仍满宽（滚动条贴窗口右缘）。
+  assert.match(pane, /ref=\{scrollRef\}[\s\S]{0,160}overflow: 'auto'/);
+});
+
+test('拖放支持文本文件（与「选文本文件」同一条链路）', () => {
+  const hook = read('src', 'attachments', 'useDesktopAttachments.js');
+  assert.match(hook, /isTextLike,/, '要引入共享层的文本判定');
+  assert.match(hook, /const importDroppedText = useCallback/, '要有拖入文本的处理函数');
+  assert.match(hook, /else if \(isTextLike\(file\.name, file\.type\)\) \{\s*await importDroppedText\(file, guard\);/);
+  assert.match(hook, /MAX_TEXT_BYTES/, '拖入文本也要受文本大小上限约束');
+  assert.match(hook, /decodeBytes\(new Uint8Array\(bytes\)\)/, '解码口径与选文件一致');
+});
+
+test('「选择文本」在桌面改成「复制原文（Markdown）」，词条双端齐全', () => {
+  const menu = read('src', 'render', 'MessageActionsMenu.jsx');
+  assert.match(menu, /label: t\('chat\.bubble\.copyRaw'\)/);
+  assert.doesNotMatch(menu, /label: t\('chat\.bubble\.selectText'\)/);
+
+  const zh = fs.readFileSync(path.join(DESKTOP, '..', 'src', 'i18n', 'locales', 'zh-CN', 'chat.js'), 'utf8');
+  const en = fs.readFileSync(path.join(DESKTOP, '..', 'src', 'i18n', 'locales', 'en', 'chat.js'), 'utf8');
+  assert.match(zh, /'chat\.bubble\.copyRaw':/);
+  assert.match(en, /'chat\.bubble\.copyRaw':/);
+});
+
+test('对齐矩阵如实记录这两处（不写「已对齐」了事）', () => {
+  const matrix = read('PARITY-MATRIX.md');
+  assert.match(matrix, /选择文本[\s\S]{0,160}平台差异/, '选择文本应记为平台差异并说明原因');
+  assert.match(matrix, /剪贴板导入[\s\S]{0,200}clipboard\.read/, '剪贴板导入要留下修正记录');
+});

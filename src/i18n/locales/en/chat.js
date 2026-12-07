@@ -520,6 +520,8 @@ export const chat = {
   'chat.bubble.selectMessage': 'Select message',
   'chat.bubble.reselect': 'Reselect',
   'chat.bubble.selectText': 'Select text',
+  // Desktop: text is natively selectable; this entry copies the raw Markdown source.
+  'chat.bubble.copyRaw': 'Copy source (Markdown)',
   'chat.bubble.generateImage': 'Generate illustration',
   'chat.bubble.regenerate': 'Regenerate',
   'chat.bubble.me': 'Me',
