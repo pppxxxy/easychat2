@@ -8,6 +8,7 @@ import { maskSecrets } from '../../../src/storage/secrets.js';
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import { Alert } from '../platform/alert.js';
 import { setStringAsync } from '../platform/clipboard.js';
+import { menuContainerProps, menuItemProps } from './menuKeyboard.js';
 import { messageCopyText } from '../../../src/chat/plainText.js';
 
 export default function MessageActionsMenu({
@@ -116,6 +117,7 @@ export default function MessageActionsMenu({
   return (
     <div
       ref={boxRef}
+      {...menuContainerProps}
       style={{
         position: 'fixed',
         left,
@@ -132,10 +134,11 @@ export default function MessageActionsMenu({
         gap: 2,
       }}
     >
-      {items.map(item => (
+      {items.map((item, index) => (
         <button
           key={item.key}
           type="button"
+          {...menuItemProps(index)}
           onClick={() => {
             onClose();
             Promise.resolve(item.onPress()).catch(() => {});

@@ -484,6 +484,8 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
           onRegenerate={regenerateMessage}
           onCommand={command => onInputChange(command)}
           onMenu={(target, anchor) => setMenu({ message: target, anchor })}
+          // 图片预览里的「另存为」与消息菜单同一个动作。
+          onSaveImage={saveImageAs}
           onGenerateImage={(messageId, replyText) => {
             // 手动生成/重试：与手机一致，不受「自动配图」开关限制。
             chat.generateInlineImage(messageId, replyText).catch(() => {});

@@ -10,7 +10,7 @@
 // 视频首版不做内嵌播放：主进程媒体协议是整文件读取、不支持 Range，Chromium 对
 // 无 Range 的 <video> 支持不稳定。按 Android 端「交给系统」的同款口径，点卡片用
 // 系统默认程序打开（app:openPath，主进程校验路径边界）。
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import { Alert } from '../platform/alert.js';
@@ -54,19 +54,65 @@ function Placeholder({ palette, fonts, name }) {
   );
 }
 
-function Lightbox({ src, alt, fonts, onClose }) {
+// 图片预览（桌面）：滚轮缩放 + 拖拽平移 + 双击复位 + 另存为。
+//
+// 手机上「点开看大图」就够了；桌面上鼠标滚轮缩放、拖拽平移、另存为是默认预期，
+// 此前只有 Esc 与点遮罩关闭，够不到另存为（它只在消息菜单里）。
+function Lightbox({ src, alt, fonts, onClose, onSave = null }) {
   const { t } = useTranslation();
+  const overlayRef = useRef(null);
+  const dragRef = useRef(null);
+  const [scale, setScale] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+
+  const reset = () => {
+    setScale(1);
+    setOffset({ x: 0, y: 0 });
+  };
+
   useEffect(() => {
     const onKeyDown = event => {
       if (event.key === 'Escape') onClose();
+      else if (event.key === '0') reset();
+      else if (event.key === '+' || event.key === '=') setScale(s => Math.min(4, s + 0.25));
+      else if (event.key === '-') setScale(s => Math.max(0.5, s - 0.25));
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
+
+  // 滚轮必须用非被动监听才能 preventDefault（否则页面会跟着滚）。
+  useEffect(() => {
+    const node = overlayRef.current;
+    if (!node) return undefined;
+    const onWheel = event => {
+      event.preventDefault();
+      const delta = event.deltaY < 0 ? 0.2 : -0.2;
+      setScale(current => Math.min(4, Math.max(0.5, Number((current + delta).toFixed(2)))));
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => node.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const onMouseDown = event => {
+    event.preventDefault();
+    dragRef.current = { x: event.clientX - offset.x, y: event.clientY - offset.y };
+  };
+  const onMouseMove = event => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    setOffset({ x: event.clientX - drag.x, y: event.clientY - drag.y });
+  };
+  const stopDrag = () => { dragRef.current = null; };
+
   return (
     <div
+      ref={overlayRef}
       role="presentation"
       onClick={onClose}
+      onMouseMove={onMouseMove}
+      onMouseUp={stopDrag}
+      onMouseLeave={stopDrag}
       style={{
         position: 'fixed',
         inset: 0,
@@ -81,27 +127,57 @@ function Lightbox({ src, alt, fonts, onClose }) {
       <img
         src={src}
         alt={alt}
+        draggable={false}
         onClick={event => event.stopPropagation()}
-        style={{ maxWidth: '92vw', maxHeight: '88vh', objectFit: 'contain', borderRadius: 8 }}
-      />
-      <button
-        type="button"
-        onClick={onClose}
+        onMouseDown={onMouseDown}
+        onDoubleClick={event => { event.stopPropagation(); reset(); }}
         style={{
-          position: 'absolute',
-          top: 16,
-          right: 20,
-          background: 'rgba(255,255,255,0.14)',
-          color: '#fff',
-          border: 'none',
+          maxWidth: '92vw',
+          maxHeight: '88vh',
+          objectFit: 'contain',
           borderRadius: 8,
-          padding: '8px 14px',
-          fontSize: fonts.scaled(13),
-          cursor: 'pointer',
+          transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
+          cursor: 'grab',
+          userSelect: 'none',
         }}
+      />
+      <div
+        onClick={event => event.stopPropagation()}
+        style={{ position: 'absolute', top: 16, right: 20, display: 'flex', gap: 8 }}
       >
-        {t('chat.bubble.closePreview')}
-      </button>
+        {onSave ? (
+          <button
+            type="button"
+            onClick={() => { Promise.resolve(onSave()).catch(() => {}); }}
+            style={{
+              background: 'rgba(255,255,255,0.14)',
+              color: '#fff',
+              border: 'none',
+              borderRadius: 8,
+              padding: '8px 14px',
+              fontSize: fonts.scaled(13),
+              cursor: 'pointer',
+            }}
+          >
+            {t('chat.saveImage.dialogTitle')}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          onClick={onClose}
+          style={{
+            background: 'rgba(255,255,255,0.14)',
+            color: '#fff',
+            border: 'none',
+            borderRadius: 8,
+            padding: '8px 14px',
+            fontSize: fonts.scaled(13),
+            cursor: 'pointer',
+          }}
+        >
+          {t('chat.bubble.closePreview')}
+        </button>
+      </div>
     </div>
   );
 }
@@ -110,7 +186,7 @@ const IMAGE_MAX_WIDTH = 420;
 const IMAGE_MAX_HEIGHT = 420;
 const STICKER_SIZE = 128;
 
-export default function MediaMessage({ image, kind, palette, fonts }) {
+export default function MediaMessage({ image, kind, palette, fonts, onSaveImage = null }) {
   const { t } = useTranslation();
   const [failed, setFailed] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -210,6 +286,7 @@ export default function MediaMessage({ image, kind, palette, fonts }) {
           alt={name}
           fonts={fonts}
           onClose={() => setPreviewOpen(false)}
+          onSave={onSaveImage ? () => onSaveImage(image) : null}
         />
       ) : null}
     </span>

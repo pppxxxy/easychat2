@@ -94,3 +94,38 @@ test('滚动条：全局细滚动条，颜色走主题变量', () => {
   assert.match(css, /::-webkit-scrollbar-thumb/);
   assert.match(css, /var\(--ec-border/);
 });
+
+test('弹出菜单：menu/menuitem 语义 + 方向键导航，两个菜单都接上', () => {
+  const helper = read('src', 'render', 'menuKeyboard.js');
+  assert.match(helper, /role: 'menu'/, '容器要有 menu 语义');
+  assert.match(helper, /role: 'menuitem'/, '条目要有 menuitem 语义');
+  assert.match(helper, /autoFocus: index === 0/, '打开时焦点进第一项');
+  for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End']) {
+    assert.match(helper, new RegExp(`event\.key === '${key}'`), `缺少 ${key} 处理`);
+  }
+  // 循环：最后一项按 ↓ 回到第一项。
+  assert.match(helper, /\(current \+ 1\) % items\.length/);
+
+  for (const file of ['src/chat/ChatMoreMenu.jsx', 'src/render/MessageActionsMenu.jsx']) {
+    const source = read(...file.split('/'));
+    assert.match(source, /\{\.\.\.menuContainerProps\}/, `${file} 容器没接菜单属性`);
+    assert.match(source, /\{\.\.\.menuItemProps\(index\)\}/, `${file} 条目没接菜单属性`);
+  }
+});
+
+test('图片预览：滚轮缩放（非被动监听）、拖拽平移、双击复位、另存为按钮', () => {
+  const media = read('src', 'render', 'MediaMessage.jsx');
+  assert.match(media, /addEventListener\('wheel', onWheel, \{ passive: false \}\)/, '滚轮必须非被动才能 preventDefault');
+  assert.match(media, /Math\.min\(4, Math\.max\(0\.5/, '缩放要有上下限');
+  assert.match(media, /onMouseDown=\{onMouseDown\}/);
+  assert.match(media, /onDoubleClick=\{event => \{ event\.stopPropagation\(\); reset\(\); \}\}/);
+  assert.match(media, /onSave=\{onSaveImage \? \(\) => onSaveImage\(image\) : null\}/);
+  assert.match(media, /t\('chat\.saveImage\.dialogTitle'\)/, '另存为按钮用既有词条');
+});
+
+test('另存为链路打通：ChatPane → MessageList → MessageRow → MediaMessage', () => {
+  assert.match(read('src', 'provider', 'ChatPane.jsx'), /onSaveImage=\{saveImageAs\}/);
+  assert.match(read('src', 'provider', 'MessageList.jsx'), /onSaveImage=\{onSaveImage\}/);
+  assert.match(read('src', 'render', 'MessageRow.jsx'), /onSaveImage=\{onSaveImage\}/);
+  assert.match(read('src', 'render', 'MediaMessage.jsx'), /onSaveImage = null/);
+});

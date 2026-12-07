@@ -162,6 +162,7 @@ export default function MessageRow({
   onCommand,
   onMenu,
   onGenerateImage = null,
+  onSaveImage = null,
   speakerName = '',
 }) {
   const { t } = useTranslation();
@@ -238,7 +239,13 @@ export default function MessageRow({
           {!isUser ? <Reasoning text={message.reasoning} palette={palette} fonts={fonts} /> : null}
           <Quote quoted={message.quoted} palette={palette} fonts={fonts} />
           {isMedia ? (
-            <MediaMessage image={message.image} kind={message.kind} palette={palette} fonts={fonts} />
+            <MediaMessage
+              image={message.image}
+              kind={message.kind}
+              palette={palette}
+              fonts={fonts}
+              onSaveImage={onSaveImage}
+            />
           ) : kind === RENDER_KIND.HTML ? (
             <RichHtmlFrame
               html={text}

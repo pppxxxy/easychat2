@@ -9,6 +9,7 @@
 import { useEffect, useRef } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
+import { menuContainerProps, menuItemProps } from '../render/menuKeyboard.js';
 
 export default function ChatMoreMenu({
   open,
@@ -164,6 +165,7 @@ export default function ChatMoreMenu({
   return (
     <div
       ref={boxRef}
+      {...menuContainerProps}
       style={{
         position: 'fixed',
         left,
@@ -180,10 +182,11 @@ export default function ChatMoreMenu({
         gap: 2,
       }}
     >
-      {items.map(item => (
+      {items.map((item, index) => (
         <button
           key={item.key}
           type="button"
+          {...menuItemProps(index)}
           disabled={item.disabled}
           onClick={() => {
             if (item.disabled) return;
