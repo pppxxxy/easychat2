@@ -28,6 +28,8 @@ const COVERED = [
   'src/group/GroupSettingsPanel.jsx',
   'src/character/CharacterShareDialog.jsx',
   'src/stickers/StickerNameDialog.jsx',
+  'src/attachments/CameraDialog.jsx',
+  'src/group/GroupCreatePanel.jsx',
 ];
 
 test('useDialog：Esc 只关最上层、Alert 在最上面时不抢、焦点进出面板', () => {
@@ -52,7 +54,8 @@ test('useDialog：Esc 只关最上层、Alert 在最上面时不抢、焦点进�
 test('面板都接上了 useDialog（Esc/焦点/语义不会悄悄退回去）', () => {
   const missing = COVERED.filter(file => {
     const source = read(...file.split('/'));
-    return !source.includes('useDialog') || !source.includes('{...dialog.cardProps}');
+    const wired = source.includes('{...dialog.cardProps}') || source.includes('dialog.dialogRef');
+    return !source.includes('useDialog') || !wired;
   });
   assert.deepEqual(missing, [], `这些面板没接 useDialog 或没展开 cardProps：${missing.join(', ')}`);
 });

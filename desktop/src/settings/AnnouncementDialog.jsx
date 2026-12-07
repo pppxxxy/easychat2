@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
+import useDialog from '../provider/useDialog.js';
 import {
   readCachedRelease,
   resolveAnnouncement,
@@ -80,6 +81,7 @@ export default function AnnouncementDialog({
     onClose();
   }, [release, onClose]);
 
+  const dialog = useDialog({ open: open && !!release, onClose });
   if (!open || !release) return null;
 
   // body 是外部输入（GitHub release 的 markdown）：走共享 markdownToPlainText 去符号，
@@ -88,6 +90,7 @@ export default function AnnouncementDialog({
 
   return (
     <div
+      ref={dialog.dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={t('announcement.title')}

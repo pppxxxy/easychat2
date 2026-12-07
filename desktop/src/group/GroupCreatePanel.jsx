@@ -12,6 +12,7 @@ import { MAX_GROUP_MEMBERS } from '../../../src/chat/groupChat/groupLimits.js';
 import { markMediaWrite } from '../../../src/storage/mediaProtection.js';
 import { Alert } from '../platform/alert.js';
 import { getBridge } from '../platform/bridge.js';
+import useDialog from '../provider/useDialog.js';
 import { documentDirectory } from '../platform/fileSystem.js';
 import { mediaUrl } from '../platform/mediaUrl.js';
 import { Button, Field, Row, TextInput } from '../settings/ui.jsx';
@@ -58,6 +59,7 @@ export default function GroupCreatePanel({
   const [bgUri, setBgUri] = useState('');
 
   const state = groupMemberState(selected);
+  const dialog = useDialog({ open, onClose });
   if (!open) return null;
 
   const reset = () => {
@@ -125,7 +127,7 @@ export default function GroupCreatePanel({
       padding: 24,
     }}
     >
-      <div style={{
+      <div {...dialog.cardProps} style={{
         width: 'min(560px, 94vw)',
         maxHeight: '88vh',
         overflow: 'auto',

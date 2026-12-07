@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import { markMediaWrite } from '../../../src/storage/mediaProtection.js';
+import useDialog from '../provider/useDialog.js';
 import { Alert } from '../platform/alert.js';
 import { getBridge } from '../platform/bridge.js';
 import { documentDirectory } from '../platform/fileSystem.js';
@@ -139,10 +140,12 @@ export default function CameraDialog({ open, mode = 'photo', onClose, onCaptured
     }
   }, [onCaptured, onClose, t, writeFile]);
 
+  const dialog = useDialog({ open, onClose });
   if (!open) return null;
 
   return (
     <div
+      ref={dialog.dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={mode === 'video' ? t('chat.attach.videoCamera.title') : t('chat.attach.camera.title')}
