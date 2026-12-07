@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { toFileUrl } from '../paths.js';
+import { withLastDir } from './dialogDefaults.js';
 
 // 与 src/chat/attachments.js 的限额保持一致（desktop/tests/ipc/mediaPick.test.mjs
 // 解析源文件逐项比对，防两份口径漂移）。
@@ -84,18 +85,27 @@ export function pickFileName(kind, sourceName, now = Date.now(), random = Math.r
 }
 
 // 依赖注入便于 Node 测试（生产由 main.js 传入 Electron 的 dialog 与 node:fs）。
-export function registerMediaPickIpc(ipcMain, { dialog, documentsRoot, cacheRoot, fsImpl = fs } = {}) {
+export function registerMediaPickIpc(ipcMain, {
+  dialog,
+  documentsRoot,
+  cacheRoot,
+  fsImpl = fs,
+  defaults = null,
+} = {}) {
   if (!dialog || !documentsRoot) throw new Error('registerMediaPickIpc: dialog/documentsRoot required');
 
   ipcMain.handle('media:pick', async (event, rawKind) => {
     const kind = String(rawKind || '');
     const spec = PICK_KINDS[kind];
     if (!spec) throw new Error(`unknown media kind: ${kind}`);
-    const result = await dialog.showOpenDialog({
+    const result = await dialog.showOpenDialog(withLastDir(defaults, `media:${kind}`, {
       properties: spec.multi ? ['openFile', 'multiSelections'] : ['openFile'],
       filters: spec.filters,
-    });
+    }));
     if (result.canceled) return { canceled: true, items: [], errors: [] };
+    if (result.filePaths && result.filePaths[0]) {
+      defaults?.remember?.(`media:${kind}`, result.filePaths[0]);
+    }
 
     const items = [];
     const errors = [];

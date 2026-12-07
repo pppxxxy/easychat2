@@ -156,6 +156,33 @@ function Shell() {
       .catch(() => {});
   }, []);
 
+  // 菜单栏文案在主进程没有 i18n provider：这里用 desktop.menu.* 词条算好传过去，
+  // 语言切换时重发（否则菜单栏停留在启动时的语言）。
+  useEffect(() => {
+    const bridge = getBridge();
+    if (typeof bridge.app.setMenuLabels !== 'function') return;
+    bridge.app.setMenuLabels({
+      file: t('desktop.menu.file'),
+      edit: t('desktop.menu.edit'),
+      view: t('desktop.menu.view'),
+      help: t('desktop.menu.help'),
+      openDataDir: t('desktop.menu.openDataDir'),
+      quit: t('desktop.menu.quit'),
+      undo: t('desktop.menu.undo'),
+      redo: t('desktop.menu.redo'),
+      cut: t('desktop.menu.cut'),
+      copy: t('desktop.menu.copy'),
+      paste: t('desktop.menu.paste'),
+      selectAll: t('desktop.menu.selectAll'),
+      reload: t('desktop.menu.reload'),
+      zoomIn: t('desktop.menu.zoomIn'),
+      zoomOut: t('desktop.menu.zoomOut'),
+      zoomReset: t('desktop.menu.zoomReset'),
+      devtools: t('desktop.menu.devtools'),
+      about: t('desktop.menu.about'),
+    }).catch(() => {});
+  }, [t]);
+
   const activeCharacter = characters.find(character => character.id === activeId) || null;
 
   // 应用级到点任务（主动消息 + 自动备份）：挂在根上，与手机一样「不看用户在哪一页」。

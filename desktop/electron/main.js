@@ -6,7 +6,7 @@
 //
 // 依赖形状刻意保持「服务工厂 + register*」两段式：ipc/*.js 全部零 Electron 依赖，
 // 适配层行为测试在 Node 里直接实例化同一份服务（见 desktop/tests/）。
-import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Notification, protocol, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, protocol, safeStorage, screen, session, shell } from 'electron';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -20,10 +20,13 @@ import { createMediaHandler } from './ipc/media.js';
 import { registerMediaPickIpc } from './ipc/mediaPick.js';
 import { registerBackupFileIpc } from './ipc/backupFiles.js';
 import { registerDialogIpc } from './ipc/dialog.js';
+import { createDialogDefaults } from './ipc/dialogDefaults.js';
 import { registerNotifyIpc } from './ipc/notify.js';
 import { registerCaptureIpc } from './ipc/capture.js';
 import { registerDocxIpc } from './ipc/docx.js';
 import { registerOverlayIpc } from './ipc/overlay.js';
+import { buildEditableContextMenu, registerAppMenu } from './appMenu.js';
+import { DEFAULT_WINDOW, MIN_WINDOW, readWindowState, resolveBounds, writeWindowState } from './windowState.js';
 import * as smokeFixtures from './smoke-fixtures.js';
 import { toFileUrl } from './paths.js';
 
@@ -74,6 +77,9 @@ let fsService = null;
 let httpProxy = null;
 // 悬浮窗控制器（S39）：置顶窗口的生命周期。
 let overlayCtl = null;
+// 菜单栏文案（渲染层用 desktop.menu.* 词条算好后经 app:setMenuLabels 传入）。
+let menuLabels = null;
+let menuController = null;
 
 function userPaths() {
   const userData = app.getPath('userData');
@@ -251,11 +257,14 @@ function seedSmokeSticker(documentsRoot, kvStore) {
 }
 
 function createWindow() {
+  // 窗口状态记忆：位置/尺寸/最大化/缩放级别跨启动保留（见 windowState.js）。
+  const stateFile = path.join(app.getPath('userData'), 'window-state.json');
+  const savedState = readWindowState(stateFile);
+  const savedBounds = resolveBounds(savedState, screen.getAllDisplays());
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 820,
-    minWidth: 960,
-    minHeight: 600,
+    ...(savedBounds || DEFAULT_WINDOW),
+    minWidth: MIN_WINDOW.width,
+    minHeight: MIN_WINDOW.height,
     backgroundColor: '#11131a',
     show: false,
     webPreferences: {
@@ -264,8 +273,43 @@ function createWindow() {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      spellcheck: false,
+      // 拼写检查只对英文开（见 whenReady 里的 setSpellCheckerLanguages）：
+      // 中文正文满屏红波浪线比没有检查更糟。
+      spellcheck: true,
     },
+  });
+  if (savedState && savedState.maximized) mainWindow.maximize();
+
+  const persistWindowState = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const bounds = typeof mainWindow.getNormalBounds === 'function'
+      ? mainWindow.getNormalBounds()
+      : mainWindow.getBounds();
+    writeWindowState(stateFile, {
+      bounds,
+      maximized: mainWindow.isMaximized(),
+      zoom: mainWindow.webContents.getZoomLevel(),
+    });
+  };
+  // 拖动/缩放时事件很密：合并成一次落盘。
+  let persistTimer = null;
+  const schedulePersist = () => {
+    if (persistTimer) clearTimeout(persistTimer);
+    persistTimer = setTimeout(persistWindowState, 300);
+  };
+  for (const event of ['resize', 'move', 'maximize', 'unmaximize']) {
+    mainWindow.on(event, schedulePersist);
+  }
+  mainWindow.on('close', persistWindowState);
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (savedState && typeof savedState.zoom === 'number') {
+      mainWindow.webContents.setZoomLevel(savedState.zoom);
+    }
+  });
+  // 输入框里的右键菜单：桌面用户在可编辑区域右键就该能剪切/粘贴/全选。
+  mainWindow.webContents.on('context-menu', (event, params) => {
+    if (!params || !params.isEditable) return;
+    Menu.buildFromTemplate(buildEditableContextMenu(menuLabels)).popup();
   });
   mainWindow.once('ready-to-show', () => mainWindow && mainWindow.show());
   // 渲染层 console 转发到主进程 stdout：冒烟/排查时不用开 DevTools 也能看到首错。
@@ -534,6 +578,8 @@ app.whenReady().then(() => {
     });
   }
   const secretStore = createSecretStore({ root: paths.secretsRoot, safeStorage });
+  // 对话框记住上次目录（按用途分槽），见 ipc/dialogDefaults.js。
+  const dialogDefaults = createDialogDefaults({ file: path.join(paths.userData, 'last-dirs.json') });
   httpProxy = createHttpProxy({
     // 语音转写要把本地音频作为文件字段上传：路径必须过白名单解析，
     // 否则渲染层可以借这条通道读任意文件（见 ipc/http.js 的 multipart 分支）。
@@ -549,13 +595,24 @@ app.whenReady().then(() => {
   registerFsIpc(ipcMain, fsService);
   registerSecretIpc(ipcMain, secretStore);
   registerHttpIpc(ipcMain, httpProxy);
-  registerDialogIpc(ipcMain, { dialog, shell, clipboard, resolver: fsService.resolver });
+  registerDialogIpc(ipcMain, {
+    dialog,
+    shell,
+    clipboard,
+    resolver: fsService.resolver,
+    defaults: dialogDefaults,
+  });
   // 系统通知：桌面没有后台服务，但窗口开着时到点仍能提醒（诚实版的部分实现）。
   registerNotifyIpc(ipcMain, {
     Notification,
     getWindow: () => mainWindow,
   });
-  registerMediaPickIpc(ipcMain, { dialog, documentsRoot: paths.documentsRoot, cacheRoot: paths.cacheRoot });
+  registerMediaPickIpc(ipcMain, {
+    dialog,
+    documentsRoot: paths.documentsRoot,
+    cacheRoot: paths.cacheRoot,
+    defaults: dialogDefaults,
+  });
   // 应用内截图（看屏幕 v1）：webContents.capturePage 截本窗口，与手机
   // react-native-view-shot 截自己 App 同一语义（都是零权限、只截自己）。
   registerCaptureIpc(ipcMain, {
@@ -571,7 +628,12 @@ app.whenReady().then(() => {
     getDevServerUrl: () => process.env.VITE_DEV_SERVER_URL || '',
     getDocumentsRoot: () => paths.documentsRoot,
   });
-  registerBackupFileIpc(ipcMain, { dialog, documentsRoot: paths.documentsRoot, cacheRoot: paths.cacheRoot });
+  registerBackupFileIpc(ipcMain, {
+    dialog,
+    documentsRoot: paths.documentsRoot,
+    cacheRoot: paths.cacheRoot,
+    defaults: dialogDefaults,
+  });
 
   // 同步路径（preload 需要在模块加载期拿到，documentDirectory 是同步读取的）。
   ipcMain.on('app:paths', event => {
@@ -623,6 +685,60 @@ app.whenReady().then(() => {
   protocol.handle(MEDIA_SCHEME, createMediaHandler({ documentsRoot: paths.documentsRoot }).handler);
   applyCsp();
   applyPermissions();
+
+  // 拼写检查只开英文：中文正文满屏红波浪线比没有检查更糟。
+  try {
+    session.defaultSession.setSpellCheckerLanguages(['en-US']);
+  } catch (error) {
+    console.log(`[spellcheck] ${String((error && error.message) || error)}`);
+  }
+
+  // 菜单栏（文件/编辑/视图/帮助 + 快捷键）与缩放；缩放级别随窗口状态一起落盘。
+  const adjustZoom = delta => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const next = Math.max(-5, Math.min(5, mainWindow.webContents.getZoomLevel() + delta));
+    mainWindow.webContents.setZoomLevel(next);
+    writeWindowState(path.join(app.getPath('userData'), 'window-state.json'), {
+      bounds: typeof mainWindow.getNormalBounds === 'function'
+        ? mainWindow.getNormalBounds()
+        : mainWindow.getBounds(),
+      maximized: mainWindow.isMaximized(),
+      zoom: next,
+    });
+  };
+  menuController = registerAppMenu({
+    Menu,
+    labels: menuLabels,
+    actions: {
+      quit: () => app.quit(),
+      openDataDir: () => { shell.openPath(app.getPath('userData')).catch(() => {}); },
+      reload: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); },
+      zoomIn: () => adjustZoom(0.5),
+      zoomOut: () => adjustZoom(-0.5),
+      zoomReset: () => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        mainWindow.webContents.setZoomLevel(0);
+        adjustZoom(0);
+      },
+      toggleDevTools: () => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.toggleDevTools();
+      },
+      about: () => {
+        dialog.showMessageBox({
+          type: 'info',
+          title: 'EasyChat2',
+          message: `EasyChat2 v${app.getVersion()}`,
+        }).catch(() => {});
+      },
+    },
+  });
+  // 渲染层把菜单文案（i18n 算好的）传进来，主进程不写中文字面量；切换语言时同样走这里重建。
+  ipcMain.handle('app:setMenuLabels', (event, labels) => {
+    menuLabels = labels && typeof labels === 'object' ? labels : null;
+    if (menuController) menuController.rebuild(menuLabels);
+    return true;
+  });
+
   createWindow();
 
   app.on('activate', () => {

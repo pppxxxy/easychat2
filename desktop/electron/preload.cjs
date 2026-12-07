@@ -50,6 +50,8 @@ const bridge = {
     info: () => invoke('app:info'),
     openExternal: url => invoke('app:openExternal', url),
     openPath: uri => invoke('app:openPath', uri),
+    // 菜单栏文案在主进程没有 i18n：渲染层用 desktop.menu.* 词条算好后传过去。
+    setMenuLabels: labels => invoke('app:setMenuLabels', labels),
   },
   kv: {
     get: key => invoke('kv:get', key),

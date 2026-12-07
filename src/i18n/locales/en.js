@@ -20,6 +20,7 @@ import { common } from './en/common.js';
 import { confirmFlow } from './en/confirmFlow.js';
 import { dailyWife } from './en/dailyWife.js';
 import { desktop } from './en/desktop.js';
+import { desktopMenu } from './en/desktopMenu.js';
 import { diagnostics } from './en/diagnostics.js';
 import { diary } from './en/diary.js';
 import { error } from './en/error.js';
@@ -70,6 +71,7 @@ export const en = {
   ...confirmFlow,
   ...dailyWife,
   ...desktop,
+  ...desktopMenu,
   ...diagnostics,
   ...diary,
   ...error,

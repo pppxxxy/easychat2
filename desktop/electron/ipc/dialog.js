@@ -6,7 +6,9 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export function registerDialogIpc(ipcMain, { dialog, shell, clipboard, resolver } = {}) {
+import { withLastDir } from './dialogDefaults.js';
+
+export function registerDialogIpc(ipcMain, { dialog, shell, clipboard, resolver, defaults = null } = {}) {
   const requireResolver = resolver || null;
   const check = (target, { allowOutside = false } = {}) => {
     // reveal 的目标可能来自系统（用户刚保存的路径），但仍先归一化；
@@ -35,10 +37,13 @@ export function registerDialogIpc(ipcMain, { dialog, shell, clipboard, resolver 
   });
 
   ipcMain.handle('dialog:open', async (event, filters, multi) => {
-    const result = await dialog.showOpenDialog({
+    const result = await dialog.showOpenDialog(withLastDir(defaults, 'open', {
       properties: multi ? ['openFile', 'multiSelections'] : ['openFile'],
       filters: Array.isArray(filters) ? filters : undefined,
-    });
+    }));
+    if (!result.canceled && result.filePaths && result.filePaths[0]) {
+      defaults?.remember?.('open', result.filePaths[0]);
+    }
     return {
       canceled: result.canceled,
       // uri 由主进程给出（唯一能做 path -> file URL 转换的一侧），渲染层不再处理
@@ -52,10 +57,11 @@ export function registerDialogIpc(ipcMain, { dialog, shell, clipboard, resolver 
   });
 
   ipcMain.handle('dialog:save', async (event, defaultName, filters) => {
-    const result = await dialog.showSaveDialog({
+    const result = await dialog.showSaveDialog(withLastDir(defaults, 'save', {
       defaultPath: defaultName ? String(defaultName) : undefined,
       filters: Array.isArray(filters) ? filters : undefined,
-    });
+    }));
+    if (!result.canceled && result.filePath) defaults?.remember?.('save', result.filePath);
     return { canceled: result.canceled, path: result.filePath || '' };
   });
 

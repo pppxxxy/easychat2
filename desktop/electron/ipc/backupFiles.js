@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { createPathResolver, toFileUrl } from '../paths.js';
+import { withLastDir } from './dialogDefaults.js';
 
 export const MAX_CARD_BYTES = 32 * 1024 * 1024;
 const BACKUP_EXTENSIONS = ['json'];
@@ -32,6 +33,7 @@ export function registerBackupFileIpc(ipcMain, {
   documentsRoot,
   cacheRoot,
   fsImpl = fs,
+  defaults = null,
 } = {}) {
   if (!dialog || !documentsRoot || !cacheRoot) {
     throw new Error('registerBackupFileIpc: dialog/documentsRoot/cacheRoot required');
@@ -39,13 +41,14 @@ export function registerBackupFileIpc(ipcMain, {
   const resolver = createPathResolver([documentsRoot, cacheRoot]);
 
   ipcMain.handle('backup:pick', async () => {
-    const result = await dialog.showOpenDialog({
+    const result = await dialog.showOpenDialog(withLastDir(defaults, 'backup:pick', {
       properties: ['openFile'],
       filters: [{ name: 'Backup', extensions: BACKUP_EXTENSIONS }],
-    });
+    }));
     if (result.canceled || !result.filePaths || !result.filePaths[0]) {
       return { canceled: true };
     }
+    defaults?.remember?.('backup:pick', result.filePaths[0]);
     const source = String(result.filePaths[0]);
     const name = path.basename(source);
     if (!BACKUP_EXTENSIONS.includes(extensionOf(name))) {
@@ -80,25 +83,27 @@ export function registerBackupFileIpc(ipcMain, {
       throw failure;
     }
     const suggested = String(defaultName || path.basename(source) || 'easychat2-export');
-    const result = await dialog.showSaveDialog({
+    const result = await dialog.showSaveDialog(withLastDir(defaults, 'backup:saveAs', {
       defaultPath: suggested,
       filters: Array.isArray(filters) && filters.length > 0
         ? filters
         : [{ name: 'JSON', extensions: ['json'] }],
-    });
+    }));
     if (result.canceled || !result.filePath) return { canceled: true };
+    defaults?.remember?.('backup:saveAs', result.filePath);
     fsImpl.copyFileSync(source, result.filePath);
     return { canceled: false, path: result.filePath };
   });
 
   ipcMain.handle('card:pick', async () => {
-    const result = await dialog.showOpenDialog({
+    const result = await dialog.showOpenDialog(withLastDir(defaults, 'card:pick', {
       properties: ['openFile'],
       filters: [{ name: 'Character card', extensions: CARD_EXTENSIONS }],
-    });
+    }));
     if (result.canceled || !result.filePaths || !result.filePaths[0]) {
       return { canceled: true };
     }
+    defaults?.remember?.('card:pick', result.filePaths[0]);
     const source = String(result.filePaths[0]);
     const name = path.basename(source);
     const extension = extensionOf(name);
