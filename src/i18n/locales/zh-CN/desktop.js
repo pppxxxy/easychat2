@@ -3,6 +3,7 @@
 // 为什么单独成域：这些文案只服务 Windows 桌面版（Electron），Android 在线包里用不到。
 // 但词条仍走同一套 mechanism（t(key) + 双语言），避免桌面出现硬编码中文。
 export const desktop = {
+  'desktop.dock.title': '会话信息',
   'desktop.status.available': '可用',
   'desktop.status.unsupported': '桌面版暂不支持',
                       'desktop.export.imageNote': '长图会按当前消息列表重绘为一张 PNG（与手机「长图」同版式）。预览区只对文本格式展示源码。',

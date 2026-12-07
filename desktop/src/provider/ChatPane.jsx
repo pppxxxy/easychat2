@@ -29,6 +29,11 @@ import useDesktopMessageReveal from '../chat/useDesktopMessageReveal.js';
 import useChatOverlays from '../chat/useChatOverlays.js';
 import useChatSearchShortcut from '../chat/useChatSearchShortcut.js';
 import ChatMoreMenu from '../chat/ChatMoreMenu.jsx';
+import DockedInfoPanel from '../chat/DockedInfoPanel.jsx';
+import useChatDock from '../chat/useChatDock.js';
+import QuotePreview from '../chat/QuotePreview.jsx';
+import ModelFallbackNotice from '../chat/ModelFallbackNotice.jsx';
+import DropHint from '../attachments/DropHint.jsx';
 import ChatSearchBar from '../chat/ChatSearchBar.jsx';
 import FullScreenInput from '../chat/FullScreenInput.jsx';
 import MessageSelectionBar from '../chat/MessageSelectionBar.jsx';
@@ -87,6 +92,9 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
   const [usageDismissed, setUsageDismissed] = useState(false);
   const [groupSettingsOpen, setGroupSettingsOpen] = useState(false);
   const messageWindow = useDesktopMessageWindow(activeSessionId); // 长会话窗口化，见 hook 注释
+  // 右栏可停靠信息面板：宽窗口停靠，窄窗口回落到原来的模态弹层（见 useChatDock）。
+  const dock = useChatDock();
+  const openInfo = (tab, fallback) => (dock.canDock ? dock.open(tab) : fallback());
   const [mentionOpen, setMentionOpen] = useState(false);
   const memberNames = groupCharacters.map(c => String(c.name || '').trim()).filter(Boolean);
   const groupName = isGroup
@@ -332,14 +340,14 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
     onToggleSearch: () => (search.open ? search.closeSearch() : search.openSearch()),
     searchOpen: search.open,
     // 「总结」先打开面板：既能就地改设置，也能在这直接开始一次总结。
-    onSummarize: () => openOverlay('summary'),
+    onSummarize: () => openInfo('summary', () => openOverlay('summary')),
     summarizing: summary.summarizing,
     canSummarize: !!ready && !isSending,
-    onOpenStats: () => openOverlay('stats'),
-    onOpenVoiceSettings: () => openOverlay('voiceSettings'),
+    onOpenStats: () => openInfo('stats', () => openOverlay('stats')),
+    onOpenVoiceSettings: () => openInfo('voice', () => openOverlay('voiceSettings')),
     // 公告：与设置→关于→免责条款是同一份内容（宿主传 onOpenNotice 进来）。
     onOpenNotice: typeof onOpenNotice === 'function' ? onOpenNotice : null,
-    onOpenExport: () => openOverlay('export'),
+    onOpenExport: () => openInfo('export', () => openOverlay('export')),
     canExport: messages.length > 0,
     onReselectGreeting: () => greeting.open('reselect'),
     canReselectGreeting: !!activeSessionId && !isSending,
@@ -356,8 +364,8 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
     onEditRole: isGroup
       ? () => setGroupSettingsOpen(true)
       : (typeof onEditCharacter === 'function' ? onEditCharacter : null),
-    onOpenModel: modelThinking.openModelPanel,
-    onOpenThinking: modelThinking.openThinkingPanel,
+    onOpenModel: () => openInfo('model', modelThinking.openModelPanel),
+    onOpenThinking: () => openInfo('thinking', modelThinking.openThinkingPanel),
     canSwitchModel: !!ready && !isSending,
     autoBroadcast: chat.ttsSettings && chat.ttsSettings.autoBroadcast === true,
     // 共享 toggleBroadcast 自取反无参：先比对当前值，否则「看着受控实则不控」。
@@ -374,8 +382,9 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
   };
 
   return (
+    <div style={{ flex: 1, display: 'flex', minHeight: 0, minWidth: 0 }}>
     <div
-      style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' }}
+      style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, position: 'relative' }}
       onDragOver={event => {
         if (!event.dataTransfer) return;
         const types = Array.from(event.dataTransfer.types || []);
@@ -499,31 +508,8 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
         />
         </div>
       </div>
-      {dragOver ? (
-        <div style={{
-          position: 'absolute',
-          inset: 10,
-          zIndex: 5,
-          border: `2px dashed ${palette.primary}`,
-          borderRadius: 14,
-          background: 'rgba(0,0,0,0.35)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          pointerEvents: 'none',
-          color: palette.text,
-          fontSize: fonts.scaled(15),
-          fontWeight: 700,
-        }}
-        >
-          {t('chat.attach.dropHint')}
-        </div>
-      ) : null}
-      {modelFallbackNotice ? (
-        <div style={{ padding: '4px 20px', color: palette.textMuted, fontSize: fonts.scaled(12) }}>
-          {String(modelFallbackNotice.text || modelFallbackNotice.model || '')}
-        </div>
-      ) : null}
+      {dragOver ? <DropHint palette={palette} fonts={fonts} label={t('chat.attach.dropHint')} /> : null}
+      <ModelFallbackNotice notice={modelFallbackNotice} palette={palette} fonts={fonts} />
       <AttachmentChips
         attachments={attach.attachments}
         palette={palette}
@@ -531,50 +517,13 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
         disabled={isSending}
         onRemove={attach.removeAttachment}
       />
-      {chat.quoteTarget ? (
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          margin: '8px 12px 0',
-          padding: '6px 10px',
-          borderLeft: `3px solid ${palette.primaryMuted || palette.primary}`,
-          borderRadius: '0 8px 8px 0',
-          background: palette.surfaceAlt,
-        }}
-        >
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: fonts.scaled(11), fontWeight: 700, color: palette.textMuted }}>
-              {chat.quoteTarget.name || t('chat.bubble.quoteOriginal')}
-            </div>
-            <div style={{
-              fontSize: fonts.scaled(11),
-              color: palette.textMuted,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-            >
-              {String(chat.quoteTarget.text || '')}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => chat.setQuoteTarget(null)}
-            title={t('chat.attach.close')}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: palette.textMuted,
-              cursor: 'pointer',
-              fontSize: 14,
-              padding: '0 4px',
-            }}
-          >
-            ×
-          </button>
-        </div>
-      ) : null}
+      <QuotePreview
+        quoteTarget={chat.quoteTarget}
+        onClear={() => chat.setQuoteTarget(null)}
+        palette={palette}
+        fonts={fonts}
+        t={t}
+      />
       {stickersApi.panelOpen ? (
         <StickerPanel
           stickers={stickersApi.stickers}
@@ -791,6 +740,26 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
             stickersApi.prepareFromUri({ uri: image.uri, mime: image.mime, name: 'sticker' }).catch(() => {});
           }}
           canRegenerate={!isSending}
+        />
+      ) : null}
+    </div>
+      {dock.tab ? (
+        <DockedInfoPanel
+          tab={dock.tab}
+          onSelectTab={dock.open}
+          onClose={dock.close}
+          chat={chat}
+          messages={messages}
+          summary={summary}
+          modelThinking={modelThinking}
+          activeSessionId={activeSessionId}
+          isGroup={isGroup}
+          groupName={groupName}
+          ready={ready}
+          isSending={isSending}
+          onOpenTranscription={onOpenTranscription}
+          palette={palette}
+          fonts={fonts}
         />
       ) : null}
     </div>

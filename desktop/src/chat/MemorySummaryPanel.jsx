@@ -7,7 +7,7 @@
 //   · 总结**关闭**时没有摘要兜底，改为只发最近「记忆长度」轮。
 // 写入走 patchMemorySummarySettings（不是整体写）：设置页的预设卡也在编辑同一份设置，
 // 整体写会把对方改的字段打回默认。
-import useDialog from '../provider/useDialog.js';
+import ModalShell from './ModalShell.jsx';
 import { useCallback, useEffect, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
@@ -35,6 +35,8 @@ export default function MemorySummaryPanel({
   canSummarize,
   palette,
   fonts,
+  // 内嵌形态：右栏可停靠面板用（不画遮罩，Esc 由右栏处理）。
+  inline = false,
 }) {
   const { t } = useTranslation();
   const [loaded, setLoaded] = useState(false);
@@ -100,7 +102,6 @@ export default function MemorySummaryPanel({
     }
   }, [enabled, length, saved, t, threshold]);
 
-  const dialog = useDialog({ open, onClose });
   if (!open) return null;
 
   // 开始总结前先把草稿落地：面板里看到的值就是这次总结要用的值。
@@ -112,25 +113,7 @@ export default function MemorySummaryPanel({
   };
 
   return (
-    <div
-      role="presentation"
-      onClick={() => { if (!busy) onClose(); }}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 50,
-        background: 'rgba(0,0,0,0.55)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 24,
-      }}
-    >
-      <div
-        {...dialog.cardProps}
-        onClick={event => event.stopPropagation()}
-        style={{ width: 'min(520px, 94vw)', maxHeight: '86vh', overflow: 'auto' }}
-      >
+    <ModalShell open={open} onClose={() => { if (!busy) onClose(); }} inline={inline} width={520} zIndex={50}>
         <Card title={t('chat.summary.settings.title')} palette={palette} fonts={fonts}>
           {!loaded ? (
             <div style={{ fontSize: fonts.scaled(11), color: palette.textMuted }}>{t('backup.progress.ratio')}</div>
@@ -201,7 +184,6 @@ export default function MemorySummaryPanel({
             </>
           )}
         </Card>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

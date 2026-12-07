@@ -12,6 +12,7 @@
 // 自动播报走共享 useChatTts（手动播报不受它限制）。
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import { Alert } from '../platform/alert.js';
+import ModalShell from './ModalShell.jsx';
 
 export default function VoiceSettingsPanel({
   open,
@@ -21,6 +22,8 @@ export default function VoiceSettingsPanel({
   onOpenTranscription,
   palette,
   fonts,
+  // 内嵌形态：右栏可停靠面板用（不画遮罩，Esc 由右栏处理）。
+  inline = false,
 }) {
   const { t } = useTranslation();
   if (!open || !chat) return null;
@@ -73,26 +76,17 @@ export default function VoiceSettingsPanel({
   );
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('chat.voiceSettings.title')}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0,0,0,0.5)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 24,
-        zIndex: 55,
-      }}
-      onClick={event => { if (event.target === event.currentTarget) onClose(); }}
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      inline={inline}
+      width={440}
+      maxHeight="80vh"
+      zIndex={55}
+      background="rgba(0,0,0,0.5)"
+      label={t('chat.voiceSettings.title')}
     >
       <div style={{
-        width: 'min(440px, 100%)',
-        maxHeight: '80vh',
-        overflow: 'auto',
         background: palette.surface,
         color: palette.text,
         border: `1px solid ${palette.divider}`,
@@ -158,6 +152,6 @@ export default function VoiceSettingsPanel({
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 }

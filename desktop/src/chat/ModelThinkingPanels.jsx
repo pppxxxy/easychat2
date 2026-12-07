@@ -6,34 +6,23 @@
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import { THINKING_DISPLAY_KEYS, THINKING_LEVEL_KEYS } from '../../../src/chat/chatConstants.js';
 import { Button } from '../settings/ui.jsx';
-import useDialog from '../provider/useDialog.js';
+import ModalShell from './ModalShell.jsx';
 
-function Modal({ title, onClose, palette, fonts, children, width = 560 }) {
+function Modal({ title, onClose, palette, fonts, children, width = 560, inline = false }) {
   const { t } = useTranslation();
-  // 模型 / 思考两个面板共用这个外壳：Esc、焦点与对话框语义在这里一次给齐。
-  const dialog = useDialog({ onClose });
+  // 模型 / 思考两个面板共用这个外壳：Esc、焦点与对话框语义在这里一次给齐；
+  // inline 时不画遮罩，交给右栏可停靠面板铺开。
   return (
-    <div
-      role="presentation"
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 51,
-        background: 'rgba(0,0,0,0.6)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 24,
-      }}
+    <ModalShell
+      open
+      onClose={onClose}
+      inline={inline}
+      width={width}
+      zIndex={51}
+      background="rgba(0,0,0,0.6)"
     >
       <div
-        {...dialog.cardProps}
-        onClick={event => event.stopPropagation()}
         style={{
-          width: `min(${width}px, 94vw)`,
-          maxHeight: '86vh',
-          overflow: 'auto',
           background: palette.surface,
           border: `1px solid ${palette.divider}`,
           borderRadius: 14,
@@ -58,7 +47,7 @@ function Modal({ title, onClose, palette, fonts, children, width = 560 }) {
         </div>
         {children}
       </div>
-    </div>
+    </ModalShell>
   );
 }
 
@@ -72,6 +61,8 @@ export function ModelPanel({
   busy,
   palette,
   fonts,
+  // 内嵌形态：右栏可停靠面板用。
+  inline = false,
 }) {
   const { t } = useTranslation();
   if (!open) return null;
@@ -90,7 +81,7 @@ export function ModelPanel({
   });
 
   return (
-    <Modal title={t('chat.modelPanel.title')} onClose={onClose} palette={palette} fonts={fonts}>
+    <Modal title={t('chat.modelPanel.title')} onClose={onClose} palette={palette} fonts={fonts} inline={inline}>
       <div style={{ fontSize: fonts.scaled(11), color: palette.textMuted }}>{t('chat.modelPanel.source')}</div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {apiConfigs.map(config => (
@@ -159,6 +150,8 @@ export function ThinkingPanel({
   onApply,
   palette,
   fonts,
+  // 内嵌形态：右栏可停靠面板用。
+  inline = false,
 }) {
   const { t } = useTranslation();
   if (!open) return null;
@@ -174,7 +167,7 @@ export function ThinkingPanel({
   });
 
   return (
-    <Modal title={t('chat.thinkingPanel.title')} onClose={onClose} palette={palette} fonts={fonts} width={480}>
+    <Modal title={t('chat.thinkingPanel.title')} onClose={onClose} palette={palette} fonts={fonts} width={480} inline={inline}>
       {!supported ? (
         <div style={{ fontSize: fonts.scaled(11), color: palette.danger || '#ff5a5f', lineHeight: 1.6 }}>
           {t('chat.thinkingPanel.unsupported')}

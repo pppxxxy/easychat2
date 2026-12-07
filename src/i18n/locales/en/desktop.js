@@ -1,5 +1,6 @@
 // i18n entries · desktop domain (English). Keys mirror zh-CN/desktop.js exactly.
 export const desktop = {
+  'desktop.dock.title': 'Conversation info',
   'desktop.status.available': 'Available',
   'desktop.status.unsupported': 'Not supported on desktop',
                       'desktop.export.imageNote': 'The long-image export redraws the current message list as a single PNG (same layout as the phone). The preview area shows source text for text formats only.',

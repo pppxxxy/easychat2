@@ -9,7 +9,7 @@
 // 内容组织完全复用共享层 conversationExport.js（collectExportMessages /
 // buildExportEntries / toMarkdown / toHtml / exportFileName / sanitizeFileName）：
 // 截断上限、说话人标注、时间格式、文件命名与手机逐字一致。
-import useDialog from '../provider/useDialog.js';
+import ModalShell from './ModalShell.jsx';
 import { useMemo, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
@@ -41,6 +41,8 @@ export default function ConversationExportPanel({
   isGroup,
   palette,
   fonts,
+  // 内嵌形态：右栏可停靠面板用（不画遮罩，Esc 由右栏处理）。
+  inline = false,
 }) {
   const { t } = useTranslation();
   const [format, setFormat] = useState('markdown');
@@ -68,7 +70,6 @@ export default function ConversationExportPanel({
     return { ...collected, entries, exportedAt, docTitle, meta };
   }, [open, messages, userName, characterName, isGroup, t, title]);
 
-  const dialog = useDialog({ open, onClose });
   if (!open || !prepared) return null;
 
   const empty = prepared.entries.length === 0;
@@ -175,27 +176,9 @@ export default function ConversationExportPanel({
   };
 
   return (
-    <div
-      role="presentation"
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 49,
-        background: 'rgba(0,0,0,0.55)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 24,
-      }}
-    >
+    <ModalShell open={open} onClose={onClose} inline={inline} width={620} zIndex={49}>
       <div
-        {...dialog.cardProps}
-        onClick={event => event.stopPropagation()}
         style={{
-          width: 'min(620px, 94vw)',
-          maxHeight: '86vh',
-          overflow: 'auto',
           background: palette.surface,
           border: `1px solid ${palette.divider}`,
           borderRadius: 14,
@@ -266,6 +249,6 @@ export default function ConversationExportPanel({
           />
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 }
