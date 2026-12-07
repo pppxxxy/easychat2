@@ -61,6 +61,21 @@ const GROUPS = [
   },
 ];
 
+/**
+ * 入口 id → 标题词条 key。子页顶栏用它取标题：id 与词条名并不总一致
+ * （screenWatch 的词条是 ext.home.screen），直接拼 `ext.home.${id}` 会在界面上
+ * 露出原始 key（动态 key 恰好是 i18n 校验脚本跳过的，所以一直没被发现）。
+ */
+export function extensionLabelKey(id) {
+  const target = String(id || '');
+  for (const group of GROUPS) {
+    for (const item of group.items || []) {
+      if (item && item.id === target) return item.labelKey;
+    }
+  }
+  return `ext.home.${target}`;
+}
+
 export default function ExtensionScreen({ palette, fonts, onOpen }) {
   const { t } = useTranslation();
   const { characters } = useApp();

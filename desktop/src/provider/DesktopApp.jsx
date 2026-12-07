@@ -28,7 +28,7 @@ import { applyCharacterCard, pickCharacterCard } from '../backup/services.js';
 import { decodeCardShareCode } from '../../../src/share/cardShare.js';
 import CharacterEditScreen from '../character/CharacterEditScreen.jsx';
 import CharacterLibraryScreen from '../character/CharacterLibraryScreen.jsx';
-import ExtensionScreen from '../extension/ExtensionScreen.jsx';
+import ExtensionScreen, { extensionLabelKey } from '../extension/ExtensionScreen.jsx';
 import { resolveExtensionRoute } from '../extension/extensionRoutes.js';
 import RoleLockGate from '../settings/RoleLockGate.jsx';
 import MemoryListScreen from '../memory/MemoryListScreen.jsx';
@@ -667,7 +667,7 @@ function Shell() {
                       {t('common.back')}
                     </button>
                     <strong style={{ fontSize: fonts.scaled(14) }}>
-                      {t(`ext.home.${extensionScreenId === 'image' ? 'image' : extensionScreenId}`)}
+                      {t(extensionLabelKey(extensionScreenId))}
                     </strong>
                   </div>
                   <RouteScreen
