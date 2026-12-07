@@ -6,6 +6,7 @@
 //   · 端点返回 usage 时是真实值（含缓存命中），不返回时回退估算；
 //   · 分组按请求数从多到少；组内 token/延迟/速度/缓存命中率都用同一套格式化函数；
 //   · 无数据时明确说「还没有请求记录」，不显示一排 0 假装有数据。
+import useDialog from '../provider/useDialog.js';
 import { useEffect, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
@@ -69,6 +70,7 @@ export default function SessionStatsPanel({
     return () => { cancelled = true; };
   }, [open, sessionId]);
 
+  const dialog = useDialog({ open, onClose });
   if (!open) return null;
 
   const data = summary;
@@ -116,6 +118,7 @@ export default function SessionStatsPanel({
       }}
     >
       <div
+        {...dialog.cardProps}
         onClick={event => event.stopPropagation()}
         style={{
           width: 'min(560px, 94vw)',

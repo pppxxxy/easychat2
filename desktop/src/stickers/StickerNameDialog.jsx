@@ -1,9 +1,11 @@
 // 表情包命名对话框（桌面没有 Alert.prompt，用应用内模态）。
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import { mediaUrl } from '../platform/mediaUrl.js';
+import useDialog from '../provider/useDialog.js';
 
 export default function StickerNameDialog({ pending, nameDraft, palette, fonts, busy, onChange, onCancel, onSave }) {
   const { t } = useTranslation();
+  const dialog = useDialog({ open: !!pending, onClose: onCancel });
   if (!pending) return null;
   const src = mediaUrl(pending.uri);
   const submit = event => {
@@ -25,6 +27,7 @@ export default function StickerNameDialog({ pending, nameDraft, palette, fonts, 
       }}
     >
       <form
+        {...dialog.cardProps}
         onSubmit={submit}
         onClick={event => event.stopPropagation()}
         style={{

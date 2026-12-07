@@ -8,6 +8,7 @@
 // 两种用途（与手机 purpose 对应）：
 //   · new      新建对话：选完先写回角色卡，再以所选开场白建会话；
 //   · reselect 重选：只替换当前会话里的开场白消息，不动其它消息。
+import useDialog from '../provider/useDialog.js';
 import { useEffect, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
@@ -41,6 +42,7 @@ export default function GreetingPicker({
     setSelectedIndex(requested >= 0 && requested < initial.length ? requested : -1);
   }, [open, candidates, initialSelectedIndex]);
 
+  const dialog = useDialog({ open, onClose: onCancel });
   if (!open) return null;
 
   const updateDraft = (index, value) => {
@@ -99,6 +101,7 @@ export default function GreetingPicker({
       }}
     >
       <div
+        {...dialog.cardProps}
         onClick={event => event.stopPropagation()}
         style={{
           width: 'min(560px, 94vw)',

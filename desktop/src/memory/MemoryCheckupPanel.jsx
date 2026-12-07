@@ -10,6 +10,7 @@
 //   · 单个会话读失败不中止体检，但必须计数——「读不出来」不能说成「确实没有」；
 //   · boundary 判定读不到消息时保持 null（'unknown'），绝不把未知当健康，
 //     也绝不凭「读不出来」去停用条目。
+import useDialog from '../provider/useDialog.js';
 import { useEffect, useMemo, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
@@ -152,6 +153,7 @@ export default function MemoryCheckupPanel({ open, onClose, palette, fonts, sess
     }
   };
 
+  const dialog = useDialog({ open, onClose });
   if (!open) return null;
 
   const stats = report.summaryStats;
@@ -171,6 +173,7 @@ export default function MemoryCheckupPanel({ open, onClose, palette, fonts, sess
       }}
     >
       <div
+        {...dialog.cardProps}
         onClick={event => event.stopPropagation()}
         style={{
           width: 'min(640px, 94vw)',

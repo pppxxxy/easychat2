@@ -9,6 +9,7 @@
 // 内容组织完全复用共享层 conversationExport.js（collectExportMessages /
 // buildExportEntries / toMarkdown / toHtml / exportFileName / sanitizeFileName）：
 // 截断上限、说话人标注、时间格式、文件命名与手机逐字一致。
+import useDialog from '../provider/useDialog.js';
 import { useMemo, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
@@ -67,6 +68,7 @@ export default function ConversationExportPanel({
     return { ...collected, entries, exportedAt, docTitle, meta };
   }, [open, messages, userName, characterName, isGroup, t, title]);
 
+  const dialog = useDialog({ open, onClose });
   if (!open || !prepared) return null;
 
   const empty = prepared.entries.length === 0;
@@ -188,6 +190,7 @@ export default function ConversationExportPanel({
       }}
     >
       <div
+        {...dialog.cardProps}
         onClick={event => event.stopPropagation()}
         style={{
           width: 'min(620px, 94vw)',

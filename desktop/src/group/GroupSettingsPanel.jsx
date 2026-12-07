@@ -3,6 +3,7 @@
 // 与手机的差异：手机把群设置并进了聊天顶栏的群编辑入口，桌面单独一个面板。
 // 存储只用共享的 updateSessionInfo —— 它**只对群聊生效**，并会 markMediaWrite
 // 保护刚写入的图片（备份导出后引用不会断）。
+import useDialog from '../provider/useDialog.js';
 import { useRef, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
@@ -33,6 +34,7 @@ export default function GroupSettingsPanel({
   // 的 selectedIds 重算 next，把第一次的增删覆盖掉。ref 在同一帧立即生效。
   const savingRef = useRef(false);
 
+  const dialog = useDialog({ open: open && !!session, onClose });
   if (!open || !session) return null;
 
   const pickImage = async field => {
@@ -135,6 +137,7 @@ export default function GroupSettingsPanel({
       }}
     >
       <div
+        {...dialog.cardProps}
         onClick={event => event.stopPropagation()}
         style={{
           width: 'min(520px, 94vw)',

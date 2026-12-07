@@ -2,6 +2,7 @@
 //
 // 与 Android 的关系：编排逻辑（exportBackup/importBackup/readBackupText/角色卡解析）
 // 全部复用共享层；这里只做桌面交互——原生对话框在 services.js 里经 IPC 完成。
+import useDialog from '../provider/useDialog.js';
 import { useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
@@ -58,6 +59,7 @@ export default function BackupPanel({ open, onClose, palette, fonts, app }) {
   const [status, setStatus] = useState('');
   const [statusError, setStatusError] = useState(false);
 
+  const dialog = useDialog({ open, onClose });
   if (!open) return null;
 
   const button = (label, onClick, { primary = false, disabled = false } = {}) => (
@@ -272,6 +274,7 @@ export default function BackupPanel({ open, onClose, palette, fonts, app }) {
       }}
     >
       <div
+        {...dialog.cardProps}
         onClick={event => event.stopPropagation()}
         style={{
           width: 'min(620px, 94vw)',

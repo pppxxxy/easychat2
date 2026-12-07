@@ -3,6 +3,7 @@
 // 语义与 `/compact <关注点>` 完全一致：留空 = 与一键压缩逐字节相同
 //（normalizeCompactionFocus 不追加那段 system 提示词），所以它只是多一次确认，
 // 不改变「不想填」的体验。长度上限取共享层的 COMPACTION_FOCUS_MAX。
+import useDialog from '../provider/useDialog.js';
 import { useEffect, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
@@ -18,6 +19,7 @@ export default function CompactFocusDialog({ open, busy, onCancel, onConfirm, pa
     if (open) setFocus('');
   }, [open]);
 
+  const dialog = useDialog({ open, onClose: () => { if (!busy) onCancel(); } });
   if (!open) return null;
 
   return (
@@ -36,6 +38,7 @@ export default function CompactFocusDialog({ open, busy, onCancel, onConfirm, pa
       }}
     >
       <div
+        {...dialog.cardProps}
         onClick={event => event.stopPropagation()}
         style={{
           width: 'min(520px, 94vw)',

@@ -6,9 +6,12 @@
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import { THINKING_DISPLAY_KEYS, THINKING_LEVEL_KEYS } from '../../../src/chat/chatConstants.js';
 import { Button } from '../settings/ui.jsx';
+import useDialog from '../provider/useDialog.js';
 
 function Modal({ title, onClose, palette, fonts, children, width = 560 }) {
   const { t } = useTranslation();
+  // 模型 / 思考两个面板共用这个外壳：Esc、焦点与对话框语义在这里一次给齐。
+  const dialog = useDialog({ onClose });
   return (
     <div
       role="presentation"
@@ -25,6 +28,7 @@ function Modal({ title, onClose, palette, fonts, children, width = 560 }) {
       }}
     >
       <div
+        {...dialog.cardProps}
         onClick={event => event.stopPropagation()}
         style={{
           width: `min(${width}px, 94vw)`,

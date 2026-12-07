@@ -7,6 +7,7 @@
 //   · 总结**关闭**时没有摘要兜底，改为只发最近「记忆长度」轮。
 // 写入走 patchMemorySummarySettings（不是整体写）：设置页的预设卡也在编辑同一份设置，
 // 整体写会把对方改的字段打回默认。
+import useDialog from '../provider/useDialog.js';
 import { useCallback, useEffect, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
@@ -99,6 +100,7 @@ export default function MemorySummaryPanel({
     }
   }, [enabled, length, saved, t, threshold]);
 
+  const dialog = useDialog({ open, onClose });
   if (!open) return null;
 
   // 开始总结前先把草稿落地：面板里看到的值就是这次总结要用的值。
@@ -125,6 +127,7 @@ export default function MemorySummaryPanel({
       }}
     >
       <div
+        {...dialog.cardProps}
         onClick={event => event.stopPropagation()}
         style={{ width: 'min(520px, 94vw)', maxHeight: '86vh', overflow: 'auto' }}
       >

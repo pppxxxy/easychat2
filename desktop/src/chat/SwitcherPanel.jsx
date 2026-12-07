@@ -5,6 +5,7 @@
 //
 // 只负责「列出并切换」：切换动作交给宿主（switchCharacter / switchSession），
 // 与手机 onSwitch / onSwitchGroup 的分工一致——不在界面里自己动会话状态。
+import useDialog from '../provider/useDialog.js';
 import { useMemo } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
@@ -26,6 +27,7 @@ export default function SwitcherPanel({
   const { t } = useTranslation();
 
   const groups = useMemo(() => (Array.isArray(groupSessions) ? groupSessions : []), [groupSessions]);
+  const dialog = useDialog({ open, onClose });
   if (!open) return null;
 
   const row = (key, label, sub, active, onClick) => (
@@ -77,6 +79,7 @@ export default function SwitcherPanel({
       }}
     >
       <div
+        {...dialog.cardProps}
         onClick={event => event.stopPropagation()}
         style={{
           width: 'min(460px, 94vw)',
