@@ -110,6 +110,8 @@ const bridge = {
   },
   clipboard: {
     write: text => invoke('clipboard:write', text),
+    // 读也走主进程（Chromium 的 clipboard-read 权限刻意没放开，见 dialog.js）。
+    read: () => invoke('clipboard:read'),
   },
   notify: {
     // 系统通知：桌面没有后台服务，窗口开着时到点提醒（诚实版的部分实现）。

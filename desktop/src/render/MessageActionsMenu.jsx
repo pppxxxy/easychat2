@@ -7,7 +7,7 @@ import { useEffect, useRef } from 'react';
 import { maskSecrets } from '../../../src/storage/secrets.js';
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import { Alert } from '../platform/alert.js';
-import { getBridge } from '../platform/bridge.js';
+import { setStringAsync } from '../platform/clipboard.js';
 import { messageCopyText } from '../../../src/chat/plainText.js';
 
 export default function MessageActionsMenu({
@@ -79,7 +79,7 @@ export default function MessageActionsMenu({
       label: t('common.copy'),
       onPress: async () => {
         try {
-          await getBridge().clipboard.write(maskSecrets(text || raw));
+          await setStringAsync(maskSecrets(text || raw));
         } catch (error) {
           Alert.alert(t('common.error.retryLater'));
         }
@@ -95,7 +95,7 @@ export default function MessageActionsMenu({
         label: t('chat.bubble.selectText'),
         onPress: async () => {
           try {
-            await getBridge().clipboard.write(maskSecrets(raw));
+            await setStringAsync(maskSecrets(raw));
           } catch (error) {}
         },
       });

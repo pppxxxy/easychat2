@@ -20,10 +20,14 @@ import RunningNoticeBar from '../chat/RunningNoticeBar.jsx';
 import MemorySummaryPanel from '../chat/MemorySummaryPanel.jsx';
 import { countCompactionMessages } from '../../../src/chat/sessionCompaction.js';
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
+import { useApp } from '../../../src/context/AppContext.js';
 import AttachmentChips from '../attachments/AttachmentChips.jsx';
 import useDesktopAttachments from '../attachments/useDesktopAttachments.js';
 import { buildBranchNav } from '../chat/branchNav.js';
 import useDesktopMessageWindow from '../chat/useDesktopMessageWindow.js';
+import useDesktopMessageReveal from '../chat/useDesktopMessageReveal.js';
+import useChatOverlays from '../chat/useChatOverlays.js';
+import useChatSearchShortcut from '../chat/useChatSearchShortcut.js';
 import ChatMoreMenu from '../chat/ChatMoreMenu.jsx';
 import ChatSearchBar from '../chat/ChatSearchBar.jsx';
 import FullScreenInput from '../chat/FullScreenInput.jsx';
@@ -89,8 +93,21 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
     ? groupDisplayName(activeSession, memberNames, t('common.groupChat'), t('character.library.group.nameJoin'))
     : '';
   const compact = useDesktopCompaction({ setMessages, messagesRef: chat.messagesRef, characterId, usage });
+  // 定位到某条消息（先扩窗再滚）：搜索 / 定位条 / 通知点击 / 全库搜索共用同一套，
+  // pendingTarget 的消费也在这个 hook 里（此前桌面只 set 没人读）。
+  const { pendingTarget, consumePendingTarget } = useApp();
+  const messageReveal = useDesktopMessageReveal({
+    messages,
+    scrollRef,
+    windowSize: messageWindow.windowSize,
+    setWindowSize: messageWindow.setWindowSize,
+    pendingTarget,
+    consumePendingTarget,
+    activeSessionId,
+    ready,
+  });
   // 对话内搜索：命中与推进口径复用共享层 chatSearchMath，桌面只补滚动与高亮。
-  const search = useDesktopChatSearch({ messages, scrollRef });
+  const search = useDesktopChatSearch({ messages, scrollRef, reveal: messageReveal.reveal });
   // 记忆总结：共享层 maybeAutoSummarize 在桌面是 no-op，这里补显式入口与自动触发。
   // 模型与思考：只做在线部分（桌面无本地模型）。
   const modelThinking = useDesktopModelThinking({
@@ -103,6 +120,7 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
     characterName: chat.characterName,
     scrollRef,
     searchFocusedId: search.focusedId,
+    reveal: messageReveal.reveal,
   });
   // 多选与批量删除：计划由 messageDeletionPlan 算（删光 ≡ 清空、连续尾段归档）。
   const selection = useMessageSelection({
@@ -144,36 +162,17 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
     chat.autoSummarizeRef.current = summary.autoSummarize;
     return () => { chat.autoSummarizeRef.current = null; };
   }, [chat.autoSummarizeRef, summary.autoSummarize]);
-  // 弹层开关集中成一个对象：它们同属「这一屏的浮层」，七个独立 useState 只是把组件
-  // 顶部拉长，没有一个是独立语义。
-  const [overlays, setOverlays] = useState({
-    scrubber: false,
-    compactFocus: false,
-    conversationCard: false,
-    switcher: false,
-    stats: false,
-    export: false,
-    fullScreen: false,
-    summary: false,
-    voiceSettings: false,
-  });
-  const openOverlay = (key, value = true) => setOverlays(current => ({ ...current, [key]: value }));
-  const closeOverlay = key => setOverlays(current => ({ ...current, [key]: false }));
+  // 弹层开关集中成一个对象（外提到 useChatOverlays）：它们同属「这一屏的浮层」，
+  // 十个独立 useState 只是把组件顶部拉长，没有一个是独立语义。
+  const { overlays, openOverlay, closeOverlay } = useChatOverlays();
   const [moreAnchor, setMoreAnchor] = useState(null);
   // Ctrl/Cmd+F 打开对话内搜索（桌面用户的肌肉记忆；手机没有条件按组合键）。
-  // 只在聊天页挂载期间生效，且不抢占浏览器/系统的其它快捷键。
-  useEffect(() => {
-    const onKeyDown = event => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      if (String(event.key || '').toLowerCase() !== 'f') return;
-      if (messages.length === 0) return;
-      event.preventDefault();
-      if (search.open) search.closeSearch();
-      else search.openSearch();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [messages.length, search]);
+  useChatSearchShortcut({
+    open: search.open,
+    openSearch: search.openSearch,
+    closeSearch: search.closeSearch,
+    enabled: messages.length > 0,
+  });
   // 开场白：手机版新建对话前先选开场白（选完写回角色卡并作为首条消息）。
   // 桌面缺这一步时新会话 greetingSelected=false，共享发送链路会静默拒绝发送。
   const greeting = useDesktopGreeting({

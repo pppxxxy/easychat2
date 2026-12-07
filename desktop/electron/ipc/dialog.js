@@ -66,4 +66,9 @@ export function registerDialogIpc(ipcMain, { dialog, shell, clipboard, resolver 
   ipcMain.handle('clipboard:write', (event, text) => {
     clipboard.writeText(String(text ?? ''));
   });
+
+  // 读剪贴板同样走主进程：渲染层的 navigator.clipboard.readText() 需要 Chromium 的
+  // clipboard-read 权限（main.js 的白名单刻意没放），还会受焦点/用户手势限制。
+  // 桌面有两条路径要读（共享层 expo-clipboard 替身、角色分享码导入），统一走 IPC。
+  ipcMain.handle('clipboard:read', () => String(clipboard.readText() ?? ''));
 }

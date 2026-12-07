@@ -27,5 +27,12 @@ export default function useDesktopMessageWindow(sessionId = '') {
     setWindowSize(size => size + MESSAGE_WINDOW_STEP);
   }, []);
 
-  return { windowSize, expand };
+  // 定位跳转（搜索 / 定位条 / 通知点击）需要「一次扩到目标可见」，不能靠 expand 一步步点。
+  // 见 useDesktopMessageReveal：目标消息不在渲染窗口里时，querySelector 找不到会静默失败。
+  const ensureSize = useCallback(size => {
+    const target = Math.max(0, Math.floor(Number(size) || 0));
+    setWindowSize(current => Math.max(current, target));
+  }, []);
+
+  return { windowSize, expand, setWindowSize: ensureSize };
 }

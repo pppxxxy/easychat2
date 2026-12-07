@@ -15,7 +15,7 @@ import { ASSISTANT_ID, USER_ID } from '../../../src/chat/chatConstants.js';
 import { indexFromRatio } from '../../../src/chat/scrollScrubberMath.js';
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 
-export default function useDesktopScrubber({ messages, characterName, scrollRef, searchFocusedId }) {
+export default function useDesktopScrubber({ messages, characterName, scrollRef, searchFocusedId, reveal = null }) {
   const { t } = useTranslation();
   const rafRef = useRef(0);
 
@@ -34,10 +34,12 @@ export default function useDesktopScrubber({ messages, characterName, scrollRef,
     [scrubberMessages, characterName, t]
   );
 
-  // 滚到某条消息：复用 ChatPane 的 data-message-id 锚点（与搜索同一套）。
+  // 滚到某条消息：优先走 reveal（先扩窗再滚——定位条能拖到窗口外的历史消息，
+  // 旧实现直接 querySelector，找不到就什么都不做，看起来像「拖了没反应」）。
   const seek = index => {
     const target = scrubberMessages[index];
     if (!target || !target.id) return;
+    if (typeof reveal === 'function' && reveal(target.id)) return;
     cancelAnimationFrame(rafRef.current);
     rafRef.current = requestAnimationFrame(() => {
       const root = scrollRef.current;

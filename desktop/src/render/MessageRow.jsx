@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { maskSecrets } from '../../../src/storage/secrets.js';
 import { resolveBubbleStyle } from '../../../src/chat/bubbleStyle.js';
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
-import { getBridge } from '../platform/bridge.js';
+import { setStringAsync } from '../platform/clipboard.js';
 import { mediaUrl } from '../platform/mediaUrl.js';
 import MediaMessage from './MediaMessage.jsx';
 import RichHtmlFrame from './RichHtmlFrame.jsx';
@@ -100,7 +100,7 @@ function ErrorBubble({ message, palette, fonts }) {
   }, [copied]);
   const copy = async () => {
     try {
-      await getBridge().clipboard.write(detail);
+      await setStringAsync(detail);
       setCopied(true);
     } catch (error) {
       // 复制失败不改变气泡状态：错误详情仍可展开查看。

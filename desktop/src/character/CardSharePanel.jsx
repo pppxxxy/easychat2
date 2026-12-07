@@ -14,6 +14,10 @@ import { encodeCardShareCode, isCardShareCode, planShareCode } from '../../../sr
 import { cardToJson, exportShareQrFile } from '../../../src/character/cardExporter.js';
 import { Alert } from '../platform/alert.js';
 import { getBridge } from '../platform/bridge.js';
+// 剪贴板统一走平台替身（expo-clipboard 适配），不直接摸 bridge：
+// 之前这里直接调 getBridge().clipboard.read()，而 preload 当时只暴露了 write，
+// 于是「从剪贴板导入」必然抛 TypeError 并被下面的 catch 吞成空串——用户只看到「剪贴板为空」。
+import { getStringAsync, setStringAsync } from '../platform/clipboard.js';
 import { mediaUrl } from '../platform/mediaUrl.js';
 import { Button, Card, Field, Row, TextInput } from '../settings/ui.jsx';
 
@@ -42,7 +46,7 @@ export default function CardSharePanel({ character, palette, fonts, onImportCard
       return;
     }
     try {
-      await getBridge().clipboard.write(plan.code);
+      await setStringAsync(plan.code);
       Alert.alert(t('character.share.copied.title'), t('character.share.copied.body'));
     } catch (error) {
       Alert.alert(t('character.share.fail.title'), t('common.error.retryLater'));
@@ -71,7 +75,7 @@ export default function CardSharePanel({ character, palette, fonts, onImportCard
     let text = String(pasteDraft || '').trim();
     if (!text) {
       try {
-        text = String(await getBridge().clipboard.read() || '').trim();
+        text = String(await getStringAsync() || '').trim();
       } catch (error) {
         text = '';
       }

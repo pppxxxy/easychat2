@@ -17,7 +17,7 @@ import { ThemeProvider, useTheme } from '../../../src/theme/ThemeContext.js';
 import { createGroupSession } from '../../../src/storage/sessionList.js';
 import { requestGreetingPicker } from '../chat/greetingRequest.js';
 import { mediaUrl } from '../platform/mediaUrl.js';
-import { resolveAlert, subscribeAlert, Alert } from '../platform/alert.js';
+import { Alert } from '../platform/alert.js';
 import { getBridge } from '../platform/bridge.js';
 import {
   acknowledgeDisclaimer,
@@ -35,6 +35,7 @@ import MemoryListScreen from '../memory/MemoryListScreen.jsx';
 import GroupCreatePanel from '../group/GroupCreatePanel.jsx';
 import useDesktopBackgroundTasks from './useDesktopBackgroundTasks.js';
 import useDesktopCharacterDelete from '../character/useDesktopCharacterDelete.js';
+import { confirmCharacterDelete } from '../character/characterDeleteConfirm.js';
 import DisclaimerDialog from '../settings/DisclaimerDialog.jsx';
 import SettingsScreen from '../settings/SettingsScreen.jsx';
 import AnnouncementDialog, { useCachedAnnouncement, useStartupAnnouncement } from '../settings/AnnouncementDialog.jsx';
@@ -45,6 +46,7 @@ import useDesktopFirstRunGate from './useDesktopFirstRunGate.js';
 import { isOnboardingDone } from '../../../src/storage/settings/onboarding.js';
 import TutorialDialog from '../settings/TutorialDialog.jsx';
 import ChatPane from './ChatPane.jsx';
+import AlertHost from './AlertHost.jsx';
 
 const DEFAULT_NEW_CHARACTER = {
   name: 'New Character',
@@ -85,58 +87,8 @@ function Avatar({ uri, name, size = 40 }) {
   );
 }
 
-// 应用内 Alert（共享层 Alert.alert 的落点；桌面无原生弹窗）。
-function AlertHost({ palette, fonts }) {
-  const [alert, setAlert] = useState(null);
-  useEffect(() => subscribeAlert(setAlert), []);
-  if (!alert) return null;
-  return (
-    <div style={{
-      position: 'fixed',
-      inset: 0,
-      background: 'rgba(0,0,0,0.55)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      // Alert 必须压在所有弹层之上（公告 60 / 导入遮罩 70 可能先打开）。
-      zIndex: 100,
-    }}
-    >
-      <div style={{
-        width: 'min(440px, 90vw)',
-        background: palette.surface,
-        border: `1px solid ${palette.divider}`,
-        borderRadius: 12,
-        padding: 20,
-        color: palette.text,
-      }}
-      >
-        {alert.title ? <div style={{ fontWeight: 800, fontSize: fonts.scaled(15), marginBottom: 8 }}>{alert.title}</div> : null}
-        {alert.message ? <div style={{ color: palette.textMuted, fontSize: fonts.scaled(13), lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{alert.message}</div> : null}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-          {alert.buttons.map((button, index) => (
-            <button
-              key={`${button.text}-${index}`}
-              type="button"
-              onClick={() => resolveAlert(index)}
-              style={{
-                background: button.style === 'cancel' ? 'transparent' : palette.primary,
-                color: button.style === 'cancel' ? palette.textMuted : palette.primaryContrast,
-                border: button.style === 'cancel' ? `1px solid ${palette.divider}` : 'none',
-                borderRadius: 8,
-                padding: '8px 14px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              {button.text}
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
+// 应用内 Alert 宿主已抽到 ./AlertHost.jsx（键盘可达：Esc/Enter/焦点陷阱/aria）。
+
 
 function Shell() {
   const { t, localeId, setLocaleId } = useTranslation();
@@ -422,9 +374,19 @@ function Shell() {
                 type="button"
                 style={{ ...ghost, padding: '2px 8px' }}
                 disabled={!!busy}
+                title={t('common.delete')}
                 onClick={event => {
                   event.stopPropagation();
-                  run('delete', () => characterDelete.runDelete([character.id], { deleteMemories: false }));
+                  // 与角色库页同一套确认：先看会连带删掉多少会话/动态，再由用户选
+                  // 「只删角色」还是「连记忆一起删」。此前这里是直接删，没有任何确认。
+                  run('delete', () => confirmCharacterDelete({
+                    t,
+                    character,
+                    collectImpact: ids => characterDelete.collectDeleteImpact(ids),
+                    onDelete: (id, options = {}) => characterDelete.runDelete([id], {
+                      deleteMemories: options.deleteMemories === true,
+                    }),
+                  }));
                 }}
               >
                 ×
@@ -636,6 +598,11 @@ function Shell() {
               }
               switchSession(session.id);
               setView('chat');
+              // 全库搜索的结果带 messageId：转成 pendingTarget，聊天页消费后定位到那条消息
+              // （ChatPane 已按手机 ChatScreen 的口径消费 pendingTarget）。
+              if (session.messageId) {
+                setPendingTarget({ sessionId: session.id, messageId: session.messageId });
+              }
             }}
             onTutorial={() => setShowTutorial(true)}
             onCreateGroup={() => setGroupCreateOpen(true)}

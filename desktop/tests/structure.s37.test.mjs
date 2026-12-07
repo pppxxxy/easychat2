@@ -255,14 +255,16 @@ test('待补 14：制卡单字段头像/背景重生成（共享 generateImage�
 test('弹层层级：Alert 必须压在所有自绘弹层之上', () => {
   // 打包版冒烟踩到：公告弹窗（zIndex 60）盖住 Alert 宿主（zIndex 50），
   // 「新建会话」确认框点不到，表现为点了没反应。
-  const app = read('src', 'provider', 'DesktopApp.jsx');
+  // Alert 宿主已从 DesktopApp.jsx 抽到 provider/AlertHost.jsx（键盘可达改造），
+  // 层级不变量不变：读新文件。
+  const alertHost = read('src', 'provider', 'AlertHost.jsx');
   const announcement = read('src', 'settings', 'AnnouncementDialog.jsx');
   const importOverlay = read('src', 'character', 'ImportOverlay.jsx');
   const zOf = source => {
     const match = source.match(/zIndex:\s*(\d+)/);
     return match ? Number(match[1]) : 0;
   };
-  const alertZ = zOf(app);
+  const alertZ = zOf(alertHost);
   assert.ok(alertZ > 0, 'Alert 宿主应有显式 zIndex');
   assert.ok(alertZ > zOf(announcement), `Alert(${alertZ}) 必须高于公告(${zOf(announcement)})`);
   assert.ok(alertZ > zOf(importOverlay), `Alert(${alertZ}) 必须高于导入遮罩(${zOf(importOverlay)})`);

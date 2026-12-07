@@ -9,7 +9,7 @@
 //   · 手机按当前角色的会话进入；桌面顶栏是全局入口，故跨角色汇总并显示角色名；
 //   · 无「看屏幕」线程与孤儿恢复（Android 专属能力，见扩展页说明）；
 //   · 无群聊创建入口（桌面首版不支持群聊）。
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import { useApp } from '../../../src/context/AppContext.js';
@@ -82,6 +82,12 @@ export default function MemoryListScreen({ palette, fonts, onOpenSession, onTuto
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [recoverOpen, setRecoverOpen] = useState(false);
   const [expanded, setExpanded] = useState(() => new Set(['pinned', 'recent', 'older']));
+  // 重命名走**内联输入框**，不用 window.prompt：Electron 不实现 window.prompt
+  // （返回 null），旧实现里点 ✎ 直接静默 return——功能在桌面上等于不存在。
+  // ref 与 state 同步置空，避免 Enter 提交后失焦再提交一次。
+  const [renamingId, setRenamingId] = useState(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const renamingRef = useRef(null);
 
   // 与手机一致：进入页面时重读会话列表（聊天页只写存储，不同步 Context 的 preview）。
   useEffect(() => {
@@ -118,11 +124,23 @@ export default function MemoryListScreen({ palette, fonts, onOpenSession, onTuto
     });
   };
 
-  const onRename = (session) => {
-    const next = window.prompt(t('chat.session.renameTitle'), session.title || '');
-    if (next === null) return;
-    const title = String(next).trim();
-    if (!title) return;
+  const startRename = (session) => {
+    renamingRef.current = session.id;
+    setRenamingId(session.id);
+    setRenameDraft(session.title || '');
+  };
+
+  const cancelRename = () => {
+    renamingRef.current = null;
+    setRenamingId(null);
+  };
+
+  const commitRename = (session) => {
+    if (renamingRef.current !== session.id) return; // Enter 提交后失焦不再重复提交
+    renamingRef.current = null;
+    setRenamingId(null);
+    const title = String(renameDraft).trim();
+    if (!title || title === String(session.title || '')) return;
     Promise.resolve(updateSessionInfo(session.id, { title }))
       .then(() => refreshSessions().catch(() => {}))
       .catch(() => Alert.alert(t('app.save.failed.title'), t('app.save.failed.body')));
@@ -250,7 +268,7 @@ export default function MemoryListScreen({ palette, fonts, onOpenSession, onTuto
 
   const rowMenu = (session) => {
     const buttons = [
-      { text: t('chat.session.rename'), onPress: () => onRename(session) },
+      { text: t('chat.session.rename'), onPress: () => startRename(session) },
       { text: session.pinned ? t('memory.unpin') : t('memory.pin'), onPress: () => onPin(session) },
       { text: t('memory.clone.action'), onPress: () => onClone(session) },
       { text: t('common.delete'), style: 'destructive', onPress: () => confirmDeleteOne(session) },
@@ -445,8 +463,44 @@ export default function MemoryListScreen({ palette, fonts, onOpenSession, onTuto
                   }}
                   >
                     {row.displayName || t('memory.unnamedCharacter')}
-                    {session.title ? <span style={{ color: palette.textMuted, fontWeight: 400 }}> · {session.title}</span> : null}
+                    {session.title && renamingId !== session.id
+                      ? <span style={{ color: palette.textMuted, fontWeight: 400 }}> · {session.title}</span>
+                      : null}
                   </span>
+                  {renamingId === session.id ? (
+                    <input
+                      autoFocus
+                      value={renameDraft}
+                      aria-label={t('chat.session.renameTitle')}
+                      placeholder={t('chat.session.renameTitle')}
+                      onFocus={event => event.target.select()}
+                      onChange={event => setRenameDraft(event.target.value)}
+                      onClick={event => event.stopPropagation()}
+                      onContextMenu={event => event.stopPropagation()}
+                      onKeyDown={event => {
+                        event.stopPropagation();
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          commitRename(session);
+                        } else if (event.key === 'Escape') {
+                          event.preventDefault();
+                          cancelRename();
+                        }
+                      }}
+                      onBlur={() => commitRename(session)}
+                      style={{
+                        fontSize: fonts.scaled(13),
+                        fontWeight: 600,
+                        background: palette.surface,
+                        color: palette.text,
+                        border: `1px solid ${palette.primaryMuted}`,
+                        borderRadius: 6,
+                        padding: '2px 6px',
+                        minWidth: 160,
+                        outline: 'none',
+                      }}
+                    />
+                  ) : null}
                   {buildSessionBadges(session).map(badge => (
                     <span key={badge.labelKey || badge.text} style={{
                       fontSize: fonts.scaled(10),
@@ -482,7 +536,7 @@ export default function MemoryListScreen({ palette, fonts, onOpenSession, onTuto
                     type="button"
                     style={ghost(palette, fonts)}
                     title={t('chat.session.rename')}
-                    onClick={event => { event.stopPropagation(); onRename(session); }}
+                    onClick={event => { event.stopPropagation(); startRename(session); }}
                   >
                     ✎
                   </button>

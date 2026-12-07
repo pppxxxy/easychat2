@@ -2,13 +2,15 @@
 //
 // 与手机 useChatSearch 的差别只在「跳转」这一件事：
 //   · 手机走 FlatList 的 scrollToIndex（虚拟列表，目标可能被窗口化切走，要扩窗重试）；
-//   · 桌面是普通滚动容器，所有消息都在 DOM 里，直接 scrollIntoView 即可。
+//   · 桌面是普通滚动容器，但**同样做了窗口化**（只渲染尾部 N 条）——所以目标也可能
+//     不在 DOM 里。旧实现直接 querySelector，找不到就静默 return：搜索栏显示「3/12」
+//     却怎么按都没反应。现在统一走 useDesktopMessageReveal 的 reveal（先扩窗再滚）。
 // 命中集合与推进口径**逐字复用共享层**，不在这里重写（否则两端口径会漂）。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { advanceMatchIndex, collectSearchMatchIds } from '../../../src/chat/chatSearchMath.js';
 
-export default function useDesktopChatSearch({ messages, scrollRef }) {
+export default function useDesktopChatSearch({ messages, scrollRef, reveal = null }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
@@ -30,9 +32,11 @@ export default function useDesktopChatSearch({ messages, scrollRef }) {
     : Math.min(Math.max(0, activeMatchIndex), matches.length - 1);
   const focusedId = open && matches.length > 0 ? String(matches[safeIndex]) : '';
 
-  // 滚动到某条消息：等下一帧，让高亮边框先落到 DOM 上。
+  // 滚动到某条消息。优先走 reveal（先扩窗再滚）；没有 reveal 时退回旧的直接滚动，
+  // 供不关心窗口化的调用方（单测/临时挂载）使用。
   const scrollToMessage = useCallback(id => {
     if (!id) return;
+    if (typeof reveal === 'function' && reveal(id)) return;
     requestAnimationFrame(() => {
       const root = scrollRef.current;
       if (!root) return;
@@ -40,7 +44,7 @@ export default function useDesktopChatSearch({ messages, scrollRef }) {
       if (!node || typeof node.scrollIntoView !== 'function') return;
       node.scrollIntoView({ block: 'center', behavior: 'smooth' });
     });
-  }, [scrollRef]);
+  }, [scrollRef, reveal]);
 
   // 命中集合变化（输入了新查询、或消息被删）时回到第一条并滚过去。
   // 依赖签名而不是 matches 数组引用：流式期间尾部消息每 tick 变引用，但签名通常不变。

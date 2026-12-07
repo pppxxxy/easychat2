@@ -17,7 +17,7 @@ import {
   getDiagnostics,
 } from '../../../src/storage/diagnostics.js';
 import { Alert } from '../platform/alert.js';
-import { getBridge } from '../platform/bridge.js';
+import { setStringAsync } from '../platform/clipboard.js';
 import { Button, Card, Row } from './ui.jsx';
 
 export default function DiagnosticsCard({ palette, fonts }) {
@@ -48,7 +48,7 @@ export default function DiagnosticsCard({ palette, fonts }) {
   const copy = async () => {
     if (!text) return;
     try {
-      await getBridge().clipboard.write(text);
+      await setStringAsync(text);
       Alert.alert(t('diagnostics.alert.copied.title'), t('diagnostics.alert.copied.body'));
     } catch (error) {
       Alert.alert(t('diagnostics.alert.copyFailed.title'), t('diagnostics.alert.copyFailed.body'));

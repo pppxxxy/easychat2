@@ -64,7 +64,14 @@ export default function GlobalSearchPanel({ open, onClose, palette, fonts, onOpe
   const openResult = result => {
     if (!result || typeof onOpenSession !== 'function') return;
     // 结果里带 sessionId：交给宿主做「切角色 + 切会话 + 进聊天页」。
-    onOpenSession({ id: result.sessionId, characterId: result.characterId, type: result.sessionType });
+    // messageId 必须一起带上：宿主据此设 pendingTarget，聊天页才能定位到那条消息
+    // （此前只传会话，点结果只能停在会话末尾——搜索到的那句话根本看不到）。
+    onOpenSession({
+      id: result.sessionId,
+      characterId: result.characterId,
+      type: result.sessionType,
+      messageId: result.messageId,
+    });
     onClose();
   };
 
