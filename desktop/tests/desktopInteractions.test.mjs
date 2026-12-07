@@ -77,3 +77,20 @@ test('对齐矩阵如实记录这两处（不写「已对齐」了事）', () =>
   assert.match(matrix, /选择文本[\s\S]{0,160}平台差异/, '选择文本应记为平台差异并说明原因');
   assert.match(matrix, /剪贴板导入[\s\S]{0,200}clipboard\.read/, '剪贴板导入要留下修正记录');
 });
+
+test('宽屏信息密度：扩展首页 / 书库 / 音乐用自适应网格，设置内容列封顶', () => {
+  const grid = /gridTemplateColumns: 'repeat\(auto-fill, minmax\(\d+px, 1fr\)\)'/;
+  assert.match(read('src', 'extension', 'ExtensionScreen.jsx'), grid, '扩展首页应是自适应网格');
+  assert.match(read('src', 'extension', 'screens', 'BooksScreen.jsx'), grid, '书库应是自适应网格');
+  assert.match(read('src', 'extension', 'screens', 'MusicScreen.jsx'), grid, '音乐应是自适应网格');
+  // 设置页：内容列封顶并居中（滚动容器仍满宽）。
+  const settings = read('src', 'settings', 'SettingsScreen.jsx');
+  assert.match(settings, /maxWidth: 960, width: '100%', margin: '0 auto'/);
+});
+
+test('滚动条：全局细滚动条，颜色走主题变量', () => {
+  const css = read('src', 'styles', 'render.css');
+  assert.match(css, /scrollbar-width: thin;/);
+  assert.match(css, /::-webkit-scrollbar-thumb/);
+  assert.match(css, /var\(--ec-border/);
+});

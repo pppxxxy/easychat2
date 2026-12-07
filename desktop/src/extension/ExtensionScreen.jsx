@@ -209,7 +209,9 @@ export default function ExtensionScreen({ palette, fonts, onOpen }) {
     <div style={{ flex: 1, overflow: 'auto', padding: 16, minWidth: 0 }}>
       {GROUPS.map(group => (
         <Card key={group.id} title={t(`ext.home.group.${group.id}`)} palette={palette} fonts={fonts}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {/* 宽屏用自适应网格而不是通栏单列：手机一屏只放得下一列，桌面 1280~2560px
+              通栏卡片九成是空白。auto-fill + minmax 保证窄窗口自动退回单列。 */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 8 }}>
             {group.items.map(item => entryCard(item, false))}
           </div>
         </Card>
@@ -218,7 +220,7 @@ export default function ExtensionScreen({ palette, fonts, onOpen }) {
         <div style={{ fontSize: fonts.scaled(11), color: palette.textMuted, lineHeight: 1.7 }}>
           {t('desktop.group.unavailable.hint')}
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 8 }}>
           {[
             { id: 'scheduledTasks', icon: '⏱', labelKey: 'desktop.entry.scheduled' },
             { id: 'localModels', icon: '🧠', labelKey: 'desktop.entry.localModels' },

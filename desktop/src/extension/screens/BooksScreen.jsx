@@ -281,6 +281,8 @@ export default function BooksScreen({ palette, fonts }) {
         </Card>
       ) : null}
 
+      {/* 宽屏自适应网格：通栏卡片在 1280~2560px 下九成是空白，窄窗口自动退回单列。 */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 12 }}>
       {shownItems.map(book => (
         <Card
           key={book.id}
@@ -302,6 +304,7 @@ export default function BooksScreen({ palette, fonts }) {
           </Row>
         </Card>
       ))}
+      </div>
     </div>
   );
 }

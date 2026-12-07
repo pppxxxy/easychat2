@@ -202,6 +202,9 @@ export default function SettingsScreen({
         </div>
       </nav>
       <div style={{ flex: 1, overflow: 'auto', padding: 16, minWidth: 0 }}>
+        {/* 内容列封顶并居中：输入框是 width:100%，2560px 下会被拉到 2000px 宽。
+            滚动容器仍满宽，只有内容列收窄（滚动条位置不变）。 */}
+        <div style={{ maxWidth: 960, width: '100%', margin: '0 auto' }}>
         {section === 'api' ? <ApiCard api={api} palette={palette} fonts={fonts} /> : null}
         {section === 'sampling' ? <SamplingCard palette={palette} fonts={fonts} /> : null}
         {section === 'persona' ? <PersonaCard palette={palette} fonts={fonts} /> : null}
@@ -263,6 +266,7 @@ export default function SettingsScreen({
             onBackup={onBackup}
           />
         ) : null}
+        </div>
       </div>
     </div>
   );
