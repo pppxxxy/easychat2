@@ -12,6 +12,7 @@
 // 本 hook 只负责「把判定接到 <audio> 的进度事件上」，不重写任何一条判定。
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { getBridge } from '../../platform/bridge.js';
 import {
   CLIP_DURATION_MS,
   CLIP_SAMPLE_RATE,
@@ -56,20 +57,23 @@ export default function useDesktopMusicClips({ onTriggerFired }) {
 
   // 从当前曲目截一段 WAV（base64）。失败返回 null——调用方据此退回纯文字评论，
   // 与手机「裁剪不可用就退回整首/纯文字」同一策略。
-  const clip = useCallback(async ({ url, startMs = 0 }) => {
+  // 读取用 fs bridge（文件在 documents/music/ 白名单内）；不能用 fetch(mediaUrl)：
+  // 主进程 HTTP 代理只认 http/https，easychat2-media:// 过不去。
+  const clip = useCallback(async ({ uri, url, startMs = 0, durationMs = CLIP_DURATION_MS, sampleRate = CLIP_SAMPLE_RATE }) => {
     const ctx = getContext();
-    if (!ctx || !url) return null;
+    const source = String(uri || url || '');
+    if (!ctx || !source) return null;
     setClipping(true);
     try {
-      const response = await fetch(url);
-      if (!response.ok) return null;
-      const raw = await response.arrayBuffer();
-      const audio = await ctx.decodeAudioData(raw.slice(0));
-      const sampleRate = audio.sampleRate;
-      const startFrame = Math.max(0, Math.floor((startMs / 1000) * sampleRate));
+      const base64 = await getBridge().fs.read(source, 'base64');
+      const raw = Buffer.from(String(base64 || ''), 'base64');
+      const audioBuffer = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+      const audio = await ctx.decodeAudioData(audioBuffer);
+      const sourceRate = audio.sampleRate;
+      const startFrame = Math.max(0, Math.floor((startMs / 1000) * sourceRate));
       const lengthFrames = Math.min(
         audio.length - startFrame,
-        Math.floor((CLIP_DURATION_MS / 1000) * sampleRate)
+        Math.floor((Math.max(1, Number(durationMs) || CLIP_DURATION_MS) / 1000) * sourceRate)
       );
       if (lengthFrames <= 0) return null;
       // 取出所有声道（decodeAudioData 已按源声道数解好）。
@@ -77,13 +81,14 @@ export default function useDesktopMusicClips({ onTriggerFired }) {
       for (let index = 0; index < audio.numberOfChannels; index += 1) {
         channels.push(audio.getChannelData(index).subarray(startFrame, startFrame + lengthFrames));
       }
+      const targetRate = Math.max(1, Number(sampleRate) || CLIP_SAMPLE_RATE);
       // 重采样与 WAV 编码都用共享纯函数（手机 WebView 里跑的是同一份代码）。
-      const mono = resampleToMono(channels, sampleRate, CLIP_SAMPLE_RATE);
-      const wav = encodeWavFromPcm(mono, CLIP_SAMPLE_RATE);
+      const mono = resampleToMono(channels, sourceRate, targetRate);
+      const wav = encodeWavFromPcm(mono, targetRate);
       return {
         base64: arrayBufferToBase64(wav),
         mime: 'audio/wav',
-        durationMs: CLIP_DURATION_MS,
+        durationMs: Math.min(Number(durationMs) || CLIP_DURATION_MS, Math.round((lengthFrames / sourceRate) * 1000)),
       };
     } catch (error) {
       return null;

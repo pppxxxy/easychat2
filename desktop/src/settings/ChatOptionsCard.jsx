@@ -14,6 +14,7 @@ import {
 import { THINKING_DISPLAYS } from '../../../src/storage/settings/thinking.js';
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import { Alert } from '../platform/alert.js';
+import ImageDownloadSourcesEditor from './ImageDownloadSourcesEditor.jsx';
 import { Button, Card, Field, Row, Select, Toggle } from './ui.jsx';
 
 const BUBBLE_STYLES = ['rounded', 'card', 'plain'];
@@ -127,6 +128,10 @@ export default function ChatOptionsCard({ palette, fonts }) {
             palette={palette}
             fonts={fonts}
           />
+          <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint, lineHeight: 1.6 }}>
+            {t('settings.downloadImage.hint')}
+          </div>
+          <ImageDownloadSourcesEditor palette={palette} fonts={fonts} />
           <Toggle
             checked={options.stickerEnabled}
             onChange={value => patch({ stickerEnabled: value })}

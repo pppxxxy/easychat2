@@ -5,8 +5,8 @@
 import { useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
-import { Alert } from '../platform/alert.js';
 import CameraDialog from '../attachments/CameraDialog.jsx';
+import { formatRecordingElapsed } from '../chat/desktopVoice.js';
 
 import useDesktopAttachmentCaps from '../chat/useDesktopAttachmentCaps.js';
 
@@ -17,6 +17,7 @@ export default function ChatComposer({
   chat,
   attach,
   stickersApi,
+  voice = null,
   isSending,
   ready,
   composerDisabled,
@@ -40,6 +41,45 @@ export default function ChatComposer({
   const videoBlocked = attachCaps.ready === true && attachCaps.video !== true;
   return (
     <>
+      {voice && (voice.recording || voice.busy) ? (
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          padding: '6px 12px',
+          borderTop: `1px solid ${palette.divider}`,
+          background: palette.surfaceAlt,
+          fontSize: fonts.scaled(12),
+        }}
+        >
+          <span aria-hidden="true" style={{ color: voice.recording ? (palette.danger || palette.primary) : palette.textFaint }}>
+            {voice.recording ? '●' : '…'}
+          </span>
+          <span style={{ color: voice.recording ? (palette.danger || palette.primary) : palette.textMuted }}>
+            {voice.recording
+              ? t('desktop.voice.recording', { time: formatRecordingElapsed(voice.elapsedMs) })
+              : t('desktop.voice.busy')}
+          </span>
+          <span style={{ flex: 1 }} />
+          {voice.recording ? (
+            <button
+              type="button"
+              onClick={() => { Promise.resolve(voice.cancel()).catch(() => {}); }}
+              style={{
+                background: 'transparent',
+                color: palette.textMuted,
+                border: `1px solid ${palette.divider}`,
+                borderRadius: 8,
+                padding: '3px 10px',
+                fontSize: fonts.scaled(11),
+                cursor: 'pointer',
+              }}
+            >
+              {t('chat.composer.a11y.cancelRecord')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <div style={{ borderTop: `1px solid ${palette.divider}`, padding: 12, display: 'flex', gap: 10, alignItems: 'flex-end' }}>
         <button
           type="button"
@@ -108,14 +148,40 @@ export default function ChatComposer({
         >
           😀
         </button>
-        <button
-          type="button"
-          title={t('chat.attach.voice.title')}
-          onClick={() => Alert.alert(t('chat.attach.voice.title'), t('chat.attach.voiceUnsupported'))}
-          style={iconButton}
-        >
-          🎤
-        </button>
+        {/* 语音消息：点麦克风开始，再点 ■ 结束并转写发送；取消在录音条上。
+            与手机同能力（录音/转写/语音气泡），形态按桌面习惯（点击切换而非按住说）。 */}
+        {voice && voice.voiceEnabled && !isSending ? (
+          voice.recording ? (
+            <button
+              type="button"
+              title={t('chat.composer.a11y.stopRecord')}
+              onClick={() => { Promise.resolve(voice.stopAndSend()).catch(() => {}); }}
+              disabled={voice.busy}
+              style={{
+                ...iconButton,
+                background: palette.danger || palette.primary,
+                color: palette.primaryContrast,
+                border: 'none',
+              }}
+            >
+              ⏹
+            </button>
+          ) : (
+            <button
+              type="button"
+              title={voice.busy ? t('desktop.voice.busy') : t('chat.attach.voice.title')}
+              onClick={() => { Promise.resolve(voice.start()).catch(() => {}); }}
+              disabled={composerDisabled || voice.busy}
+              style={{
+                ...iconButton,
+                opacity: composerDisabled || voice.busy ? 0.4 : 1,
+                cursor: composerDisabled || voice.busy ? 'default' : 'pointer',
+              }}
+            >
+              🎤
+            </button>
+          )
+        ) : null}
         {/* 「更多」：手机上这些动作都在 ⋯ 菜单里（搜索/总结/统计/导出/重选开场白）。
             放在最右而不是中间，避免把输入区挤得太窄。 */}
         <button
@@ -161,6 +227,27 @@ export default function ChatComposer({
             outline: 'none',
           }}
         />
+        {/* 运行中补充指令（手机 I1 同口径）：本轮还在跑时把输入注入下一轮，不排队打断。 */}
+        {isSending && chat && chat.steeringAvailable && String(input || '').trim() ? (
+          <button
+            type="button"
+            onClick={submit}
+            title={t('chat.composer.a11y.steer')}
+            style={{
+              background: palette.surfaceAlt,
+              color: palette.text,
+              border: `1px solid ${palette.divider}`,
+              borderRadius: 10,
+              padding: '10px 12px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              fontSize: fonts.scaled(12),
+              flex: 'none',
+            }}
+          >
+            {t('chat.send.steering.title')}
+          </button>
+        ) : null}
         {/* 与手机一致：生成中「发送」变「停止」（abort 走共享层同一个 abortRef，
             已生成的部分照常落盘，未完成的一轮不会丢）。 */}
         <button

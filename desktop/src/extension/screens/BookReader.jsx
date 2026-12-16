@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useTranslation } from '../../../../src/i18n/I18nContext.js';
 import { buildChapterList, splitBookIntoBlocks } from '../../../../src/books/blocks.js';
+import { MARKDOWN_FORMATS } from '../../../../src/books/markdownBook.js';
 import {
   computeChapterPercent,
   normalizeChapterProgress,
@@ -55,8 +56,10 @@ export default function BookReader({
   const scrollRef = useRef(null);
   const pagedRef = useRef(null);
 
-  // 切章：markdown 书按 ATX 标题优先（与手机同一开关）。
-  const markdown = String(book && book.sourceFormat || '').includes('md')
+  // 切章：markdown 书按 ATX 标题优先（与手机同一开关）。共享 library 归一化后的
+  // 字段是 format（不是 sourceFormat）：此前读错字段，markdown 书永远不会走标题切章。
+  const format = String((book && (book.format || book.sourceFormat)) || '').toLowerCase();
+  const markdown = MARKDOWN_FORMATS.includes(format)
     || String(book && book.name || '').toLowerCase().endsWith('.md');
   const blocks = useMemo(
     () => splitBookIntoBlocks(text || '', { maxBlockChars: MAX_BLOCK_CHARS, markdown }),
@@ -71,28 +74,51 @@ export default function BookReader({
     ? blocks[current.blockIndex] && blocks[current.blockIndex].text || ''
     : String(text || '');
 
-  // 把「当前章」上报给宿主：评论生成与锚定都用它，否则评论会锚到第 0 章。
+  // 当前章 + 当前页摘录上报：评论提示词要有「读者此刻看到的内容」，
+  // 不能只有章节名或一句手写笔记（与手机按页/按章生成同口径）。
   const chapterTitle = hasChapters && current ? String(current.title || '') : '';
   const chapterBlockIndex = hasChapters && current ? Number(current.blockIndex) || 0 : 0;
+  const currentExcerpt = useMemo(() => {
+    const source = String(bodyText || '');
+    if (!source) return '';
+    if (pageMode !== 'paged' || pageCount <= 1) return source.slice(0, 800);
+    const start = Math.floor((source.length * pageIndex) / Math.max(1, pageCount));
+    return source.slice(start, start + 800);
+  }, [bodyText, pageCount, pageIndex, pageMode]);
   useEffect(() => {
     if (typeof onChapterChange !== 'function') return;
-    onChapterChange({ title: chapterTitle, blockIndex: chapterBlockIndex });
-  }, [chapterBlockIndex, chapterTitle, onChapterChange]);
+    onChapterChange({ title: chapterTitle, blockIndex: chapterBlockIndex, excerpt: currentExcerpt });
+  }, [chapterBlockIndex, chapterTitle, currentExcerpt, onChapterChange]);
 
-  // 恢复上次进度：chapterProgress 是 { [blockIndex]: { percent } }，取第一个有记录的章。
+  // 恢复上次进度：优先 book.progress.blockIndex（手机保存的阅读位置），
+  // 老数据没有 location 时回落到 chapterProgress 里有记录的最后一章之外的首个记录章。
   const restoredRef = useRef(false);
+  const desiredPageRef = useRef(null);
   useEffect(() => {
     if (restoredRef.current || !hasChapters) return;
     restoredRef.current = true;
     const stored = normalizeChapterProgress(book && book.chapterProgress);
-    const keys = Object.keys(stored || {})
-      .map(Number)
-      .filter(Number.isFinite)
-      .sort((a, b) => a - b);
-    if (keys.length === 0) return;
-    const blockIndex = keys[0];
-    const position = chapters.findIndex(item => item.blockIndex >= blockIndex);
+    const progress = book && book.progress && typeof book.progress === 'object' ? book.progress : null;
+    let blockIndex = progress && Number.isFinite(Number(progress.blockIndex))
+      ? Number(progress.blockIndex)
+      : null;
+    if (blockIndex === null) {
+      const keys = Object.keys(stored || {})
+        .map(Number)
+        .filter(Number.isFinite)
+        .sort((a, b) => a - b);
+      if (keys.length === 0) return;
+      blockIndex = keys[0];
+    }
+    let position = -1;
+    chapters.forEach((item, index) => {
+      if (Number(item.blockIndex) <= blockIndex) position = index;
+    });
+    if (position < 0) position = chapters.findIndex(item => item.blockIndex >= blockIndex);
     if (position >= 0) setChapterIndex(position);
+    if (progress && Number.isFinite(Number(progress.pageIndex))) {
+      desiredPageRef.current = Math.max(0, Math.min(100, Number(progress.pageIndex)));
+    }
   }, [book, chapters, hasChapters]);
 
   // 滚动节流：每帧写盘会打爆存储队列（booksMutation 是串行队列）。
@@ -119,6 +145,15 @@ export default function BookReader({
     const width = node.clientWidth || 1;
     const count = Math.max(1, Math.round(node.scrollWidth / width));
     setPageCount(count);
+    // 恢复上次页码（progress.pageIndex 是 0–100 的比例）：量出页数后跳到对应页。
+    if (desiredPageRef.current !== null) {
+      const ratio = Math.min(1, Math.max(0, desiredPageRef.current / 100));
+      const target = Math.min(count - 1, Math.round(ratio * (count - 1)));
+      desiredPageRef.current = null;
+      node.scrollLeft = target * width;
+      setPageIndex(target);
+      return;
+    }
     setPageIndex(Math.min(count - 1, Math.round(node.scrollLeft / width)));
   }, []);
 
@@ -161,7 +196,13 @@ export default function BookReader({
     });
     if (percent === null) return;
     try {
-      const saved = await saveBookProgress(book.id, null, {
+      // 同时写「阅读位置」（blockIndex + pageIndex 百分比）与「按章进度」：
+      // 只写 chapterProgress 时下次打开无法回到原来的章（此前恢复逻辑只能猜第一个有记录的章）。
+      const saved = await saveBookProgress(book.id, {
+        blockIndex: current.blockIndex,
+        pageIndex: Math.round(ratio * 100),
+        anchorText: '',
+      }, {
         [current.blockIndex]: { percent },
       });
       if (saved && typeof onProgressSaved === 'function') onProgressSaved(saved);
@@ -169,6 +210,13 @@ export default function BookReader({
       // 进度是锦上添花：写失败不打断阅读，下次滚动再试。
     }
   }, [blocks.length, book, current, hasChapters, onProgressSaved, pageCount, pageIndex, pageMode]);
+
+  // 翻页模式没有滚动事件：页码变化时也把进度写回（此前翻页永远不保存）。
+  useEffect(() => {
+    if (pageMode !== 'paged' || !hasChapters || pageCount <= 1) return undefined;
+    const timer = setTimeout(() => { saveProgress().catch(() => {}); }, 600);
+    return () => clearTimeout(timer);
+  }, [hasChapters, pageCount, pageIndex, pageMode, saveProgress]);
 
   const chapterOptions = hasChapters
     ? chapters.map((item, index) => ({

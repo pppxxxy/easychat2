@@ -8,28 +8,36 @@
 async function runGroupChatProbe({ waitFor, sendButton }) {
 // ---- S11：群聊（创建 2 人群 -> 发消息 -> 至少一条带发言人的回复）----
 try {
+  const trace = [];
   const tabButton = label => Array.from(document.querySelectorAll('header button'))
     .find(button => button.textContent === label);
   // 先确保有两个角色可选（冒烟初始只有一个；用角色库 + 新建一个）。
   const characterTab = tabButton('角色') || tabButton('Characters');
+  trace.push(['characterTab', !!characterTab]);
   if (characterTab) characterTab.click();
+  await new Promise(r => setTimeout(r, 200));
+  trace.push(['afterCharacterTab', (document.body.innerText || '').slice(0, 60)]);
   const addButton = await waitFor(() => Array.from(document.querySelectorAll('aside button'))
     .find(button => button.textContent === '+'), 6000);
+  trace.push(['addButton', !!addButton]);
   if (addButton) {
     addButton.click();
     // 新建后进入编辑页：改名后保存，凑出第二个角色。
     const nameInput = await waitFor(() => Array.from(document.querySelectorAll('input'))
       .find(input => input.type === 'text' && input.value === 'New Character'), 6000);
+    trace.push(['nameInput', !!nameInput]);
     if (nameInput) {
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
       setter.call(nameInput, '群聊成员二');
       nameInput.dispatchEvent(new Event('input', { bubbles: true }));
       const save = await waitFor(() => Array.from(document.querySelectorAll('button'))
         .find(button => button.textContent === '保存' || button.textContent === 'Save'), 6000);
+      trace.push(['save', !!save]);
       if (save) { save.click(); await new Promise(r => setTimeout(r, 300)); }
       // 关掉保存成功的提示。
       const ok = await waitFor(() => Array.from(document.querySelectorAll('button'))
         .find(button => button.textContent === '确定' || button.textContent === 'OK'), 4000);
+      trace.push(['ok', !!ok, (document.body.innerText || '').slice(0, 80)]);
       if (ok) ok.click();
     }
   }
@@ -37,10 +45,14 @@ try {
   // 上面刚在角色编辑页改过名字：S37 起切 tab 会弹「未保存的修改」确认框，
   // 必须点「直接离开」才会真的切过去（拦截时 setView 不会执行）。
   const memoryTab = tabButton('记忆') || tabButton('Memory');
+  trace.push(['memoryTab', !!memoryTab]);
   if (memoryTab) memoryTab.click();
+  await new Promise(r => setTimeout(r, 200));
+  trace.push(['afterMemoryClick', Array.from(document.querySelectorAll('button')).map(b => String(b.textContent || '').trim()).filter(Boolean).slice(-12)]);
   // 弹框在点击之后才出现，所以这里等它。
   const leave = await waitFor(() => Array.from(document.querySelectorAll('button'))
     .find(button => String(button.textContent || '').trim() === '直接离开'), 2000);
+  trace.push(['leave', !!leave]);
   if (leave) {
     leave.click();
     await new Promise(resolve => setTimeout(resolve, 300));
@@ -50,6 +62,7 @@ try {
   }
   const openGroup = await waitFor(() => Array.from(document.querySelectorAll('button'))
     .find(button => button.textContent === '创建群聊' || button.textContent === 'Create group'), 6000);
+  trace.push(['openGroup', !!openGroup, (document.body.innerText || '').slice(0, 60)]);
   let created = false;
   let sent = false;
   let replySeen = false;
@@ -106,6 +119,7 @@ try {
     speakerSeen,
     // 诊断：找不到「创建群聊」时，看看当时在哪个页面、有哪些按钮。
     diag: {
+      trace,
       bodyHead: (document.body.innerText || '').slice(0, 160),
       buttons: Array.from(document.querySelectorAll('button'))
         .map(button => String(button.textContent || '').trim())

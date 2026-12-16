@@ -97,24 +97,82 @@ function ModelRow({ model, config, isActiveModel, palette, fonts, onActivate, on
             palette={palette}
             fonts={fonts}
           />
-          {caps.supportsThinking === true ? (
-            <Row>
-              <Select
-                value={caps.thinkingField || 'reasoning_effort'}
-                options={['reasoning_effort', 'thinking', 'enable_thinking'].map(field => ({ value: field, label: field }))}
-                onChange={value => onPatchCapability(model, { thinkingField: value })}
-                palette={palette}
-                fonts={fonts}
-              />
-              <Select
-                value={caps.thinkingFormat || 'effort'}
-                options={THINKING_FORMATS.map(format => ({ value: format, label: format }))}
-                onChange={value => onPatchCapability(model, { thinkingFormat: value })}
-                palette={palette}
-                fonts={fonts}
-              />
-            </Row>
-          ) : null}
+          <Toggle
+            checked={caps.customParams === true}
+            onChange={value => onPatchCapability(model, { customParams: value })}
+            label={t('settings.capability.customParams')}
+            palette={palette}
+            fonts={fonts}
+          />
+          <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint, lineHeight: 1.6 }}>
+            {t('settings.capability.customParamsHint')}
+          </div>
+          {caps.customParams === true ? (
+            <>
+              {caps.supportsThinking === true ? (
+                <Row>
+                  <Field label={t('settings.capability.thinkingField')} palette={palette} fonts={fonts}>
+                    <TextInput
+                      value={String(caps.thinkingField || 'reasoning_effort')}
+                      onChange={value => onPatchCapability(model, { thinkingField: value })}
+                      placeholder="reasoning_effort"
+                      palette={palette}
+                      fonts={fonts}
+                    />
+                  </Field>
+                  <Field label={t('settings.capability.thinkingFormat')} palette={palette} fonts={fonts}>
+                    <Select
+                      value={caps.thinkingFormat || 'effort'}
+                      options={THINKING_FORMATS.map(format => ({ value: format, label: format }))}
+                      onChange={value => onPatchCapability(model, { thinkingFormat: value })}
+                      palette={palette}
+                      fonts={fonts}
+                    />
+                  </Field>
+                </Row>
+              ) : null}
+              <Row>
+                <Field
+                  label={t('settings.capability.contextWindow')}
+                  hint={t('settings.capability.contextWindowPlaceholder')}
+                  palette={palette}
+                  fonts={fonts}
+                >
+                  <TextInput
+                    value={String(caps.contextWindow ?? '')}
+                    onChange={value => onPatchCapability(model, { contextWindow: String(value || '').replace(/[^0-9]/g, '') })}
+                    placeholder={t('settings.capability.contextWindowPlaceholder')}
+                    palette={palette}
+                    fonts={fonts}
+                  />
+                </Field>
+                <Field
+                  label={t('settings.capability.outputLength')}
+                  hint={t('settings.capability.outputLengthPlaceholder')}
+                  palette={palette}
+                  fonts={fonts}
+                >
+                  <TextInput
+                    value={String(caps.maxOutput ?? '')}
+                    onChange={value => onPatchCapability(model, { maxOutput: String(value || '').replace(/[^0-9]/g, '') })}
+                    placeholder={t('settings.capability.outputLengthPlaceholder')}
+                    palette={palette}
+                    fonts={fonts}
+                  />
+                </Field>
+              </Row>
+              <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint, lineHeight: 1.6 }}>
+                {t('settings.capability.outputLengthHint')}
+              </div>
+              <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint, lineHeight: 1.6 }}>
+                {t('settings.capability.advancedHint')}
+              </div>
+            </>
+          ) : (
+            <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint, lineHeight: 1.6 }}>
+              {t('settings.capability.customParamsOff')}
+            </div>
+          )}
           <Toggle
             checked={caps.supportsVision === true}
             onChange={value => onPatchCapability(model, { supportsVision: value })}

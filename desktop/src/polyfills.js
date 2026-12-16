@@ -6,6 +6,7 @@
 import { Buffer } from 'buffer';
 
 import { getBridge } from './platform/bridge.js';
+import DesktopFormData from './platform/formData.js';
 import { createXHRFactory } from './platform/xhr.js';
 import { createFetch } from './platform/fetch.js';
 import fileNext from './platform/fileNext.js';
@@ -16,6 +17,9 @@ import audio from './platform/audio.js';
 import * as speech from './platform/speech.js';
 
 globalThis.Buffer = globalThis.Buffer || Buffer;
+// 共享层按 RN 约定 `form.append('file', { uri, name, type })` 上传文件；原生 FormData
+// 会把对象串成 "[object Object]"，所以整体换成保留 `_parts` 的 RN 形状实现。
+globalThis.FormData = DesktopFormData;
 
 // 必须**无条件覆盖**：Chromium 自带 XMLHttpRequest，若沿用原生实现，共享层的请求
 // 会直接走渲染进程网络栈——被 CSP connect-src 'self' 拦下，且受 CORS 限制。

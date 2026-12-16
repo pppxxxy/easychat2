@@ -18,6 +18,14 @@ import {
   parseCardPatch,
 } from '../../../../src/cardForge/forge.js';
 import { createForgeDraft, draftToCharacterPatch } from '../../../../src/cardForge/forge/draft.js';
+import { AIGC_META_FIELD, buildAigcMeta } from '../../../../src/aigc/attribution.js';
+import { buildSystemPrompt } from '../../../../src/character/cardParser.js';
+import { deleteForgeImage, promoteForgeImageToAvatar } from '../../../../src/cardForge/media.js';
+import {
+  buildForgeImageName,
+  forgeImageExtension,
+  forgeMediaDirectory,
+} from '../../../../src/cardForge/mediaPaths.js';
 import useDesktopForgeImage from './useDesktopForgeImage.js';
 import { buildGeneratePrompt, buildImageCardPrompt } from '../../../../src/cardForge/forge/prompts.js';
 import { readImageDataUri } from '../../../../src/chat/attachments.js';
@@ -125,7 +133,11 @@ export default function CardForgeScreen({ palette, fonts }) {
       if (!patch) patch = parseCardPatch(await request(buildJsonRepairPrompt(raw)));
       if (!patch) throw new Error(t('forge.screen.note.generateNoJson'));
       // mergeDraft 是共享层的不可变合并（保留 systemPrompt / 世界书 / 正则等不改写字段）。
-      update(mergeDraft(state, patch));
+      // AI 生成的卡带上显式 AIGC 标识（与手机 applyAigcAttribution 同口径）。
+      update(mergeDraft(state, {
+        ...patch,
+        [AIGC_META_FIELD]: buildAigcMeta({ model: getActiveModel(current) || String(current.activeModel || '') }),
+      }));
     } catch (error) {
       if (!error || error.name !== 'AbortError') {
         Alert.alert(t('forge.screen.alert.generateFailed.title'), String((error && error.message) || t('forge.screen.alert.retryLater')));
@@ -181,7 +193,10 @@ export default function CardForgeScreen({ palette, fonts }) {
       const patch = parseCardPatch(raw);
       if (!patch) throw new Error(t('forge.screen.note.generateNoJson'));
       // 只合并文本字段：世界书/正则/预设等集合保持草稿原样（与手机同口径）。
-      update(mergeDraft(state, patch));
+      update(mergeDraft(state, {
+        ...patch,
+        [AIGC_META_FIELD]: buildAigcMeta({ model: getActiveModel(current) || String(current.activeModel || '') }),
+      }));
       Alert.alert(t('settings.api.saved.title'), t('forge.screen.note.generated', { fields: Object.keys(patch).join(', ') }));
     } catch (error) {
       Alert.alert(
@@ -211,19 +226,75 @@ export default function CardForgeScreen({ palette, fonts }) {
     }
   };
 
-  // 导入角色库：走共享层 draftToCharacterPatch，再交给 AppContext 建角色 + 建会话。
+  // 头像 / 背景选图：走 media.pick（缓存副本）再复制进 card-forge/ 草稿目录，
+  // 与手机 pickForgeImage 同目录/同命名（共享 mediaPaths），导入时再提升到 avatars/。
+  const pickDraftImage = async key => {
+    if (busy) return;
+    let item = null;
+    try {
+      const result = await getBridge().media.pick('image');
+      item = result && !result.canceled && Array.isArray(result.items) ? result.items[0] : null;
+      if (!item) return;
+      const directory = forgeMediaDirectory(documentDirectory);
+      await getBridge().fs.mkdir(directory, true).catch(() => {});
+      const destination = `${directory}${buildForgeImageName({
+        key,
+        now: Date.now(),
+        extension: forgeImageExtension(item.mime || '', item.name || ''),
+      })}`;
+      markMediaWrite(destination);
+      await getBridge().fs.copy(item.uri, destination);
+      const previous = String((stateRef.current && stateRef.current.draft && stateRef.current.draft[key]) || '');
+      const currentState = stateRef.current;
+      update({ ...currentState, draft: { ...(currentState.draft || {}), [key]: destination } });
+      if (previous && previous !== destination) deleteForgeImage(previous).catch(() => {});
+    } catch (error) {
+      Alert.alert(t('forge.alert.readImageFailed.title'), t('forge.alert.readImageFailed.body'));
+    } finally {
+      if (item && item.uri) getBridge().fs.delete(item.uri, true).catch(() => {});
+    }
+  };
+
+  // 导入角色库：与手机 CardForgeScreen.onImport 同口径——先按全部人设字段组合
+  // systemPromptComposed（否则桌面导入的卡只会用默认助手人设），把草稿图提升到
+  // avatars/（避免被孤儿回收删掉），成功后再清理草稿副本。
   const importToLibrary = async () => {
     if (busy) return;
     setBusy(true);
     try {
-      const patch = draftToCharacterPatch(draft);
+      const currentState = stateRef.current || state;
+      const currentDraft = (currentState && currentState.draft) || draft;
+      const composedPrompt = buildSystemPrompt({
+        description: currentDraft.description,
+        personality: currentDraft.personality,
+        scenario: currentDraft.scenario,
+        systemPrompt: currentDraft.systemPrompt || '',
+        postHistoryInstructions: currentDraft.postHistoryInstructions,
+      });
+      const stamp = Date.now();
+      const [avatarUri, bgUri] = await Promise.all([
+        promoteForgeImageToAvatar(currentDraft.avatarUri, { now: stamp }),
+        promoteForgeImageToAvatar(currentDraft.bgUri, { now: stamp + 1 }),
+      ]);
+      const patch = draftToCharacterPatch(currentDraft, { composedPrompt });
       if (!String(patch.name || '').trim()) {
         Alert.alert(t('forge.screen.alert.cardEmpty.title'), t('forge.screen.alert.cardEmpty.body'));
         return;
       }
+      patch.avatarUri = avatarUri;
+      patch.bgUri = bgUri;
       const created = await addCharacter(patch);
       const id = created && created.id;
       if (id) await ensureCharacterSession(id).catch(() => {});
+      await Promise.all([
+        deleteForgeImage(currentDraft.avatarUri),
+        deleteForgeImage(currentDraft.bgUri),
+      ]);
+      update({
+        ...currentState,
+        draft: { ...currentDraft, avatarUri, bgUri },
+        updatedAt: Date.now(),
+      });
       Alert.alert(t('settings.api.saved.title'), t('forge.screen.note.imported', { name: String(patch.name || '') }));
     } catch (error) {
       Alert.alert(t('forge.screen.alert.forgeFailed.title'), String((error && error.message) || t('common.error.retryLater')));
@@ -380,6 +451,69 @@ export default function CardForgeScreen({ palette, fonts }) {
       </Card>
 
       <Card title={t('forge.title')} hint={t('forge.hint')} palette={palette} fonts={fonts}>
+        {/* 头像 / 背景图：选本地图片（存进 card-forge/ 草稿目录；导入时提升到 avatars/）。 */}
+        <Field label={t('forge.avatar.label')} hint={t('forge.avatar.hint')} palette={palette} fonts={fonts}>
+          <Row>
+            <Button
+              label={draft.avatarUri ? t('forge.image.change') : t('forge.image.pickAvatar')}
+              onClick={() => pickDraftImage('avatarUri')}
+              palette={palette}
+              fonts={fonts}
+              disabled={busy}
+            />
+            {draft.avatarUri ? (
+              <>
+                <img
+                  src={mediaUrl(draft.avatarUri) || ''}
+                  alt=""
+                  style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 999, border: `1px solid ${palette.divider}` }}
+                />
+                <Button
+                  label={t('forge.image.clear')}
+                  onClick={() => {
+                    const previous = String(draft.avatarUri || '');
+                    update({ ...state, draft: { ...draft, avatarUri: '' } });
+                    deleteForgeImage(previous).catch(() => {});
+                  }}
+                  palette={palette}
+                  fonts={fonts}
+                  disabled={busy}
+                />
+              </>
+            ) : null}
+          </Row>
+        </Field>
+        <Field label={t('forge.bg.label')} hint={t('forge.bg.hint')} palette={palette} fonts={fonts}>
+          <Row>
+            <Button
+              label={draft.bgUri ? t('forge.image.change') : t('forge.image.pickBg')}
+              onClick={() => pickDraftImage('bgUri')}
+              palette={palette}
+              fonts={fonts}
+              disabled={busy}
+            />
+            {draft.bgUri ? (
+              <>
+                <img
+                  src={mediaUrl(draft.bgUri) || ''}
+                  alt=""
+                  style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 8, border: `1px solid ${palette.divider}` }}
+                />
+                <Button
+                  label={t('forge.image.clear')}
+                  onClick={() => {
+                    const previous = String(draft.bgUri || '');
+                    update({ ...state, draft: { ...draft, bgUri: '' } });
+                    deleteForgeImage(previous).catch(() => {});
+                  }}
+                  palette={palette}
+                  fonts={fonts}
+                  disabled={busy}
+                />
+              </>
+            ) : null}
+          </Row>
+        </Field>
         {/* 单字段重生成：用已配的生图服务重画头像/背景，只替换那一张图，
             不动草稿里的文本字段（与手机「AI 生成头像/背景」同一语义）。 */}
         <Field label={t('forge.imageField.avatar.title')} hint={t('forge.imageField.hint')} palette={palette} fonts={fonts}>

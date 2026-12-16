@@ -67,7 +67,7 @@ test('ChatPane：把 reveal 同时接给搜索与定位条，并把 pendingTarge
   assert.match(pane, /useDesktopChatSearch\(\{ messages, scrollRef, reveal: messageReveal\.reveal \}\)/);
   assert.match(pane, /reveal: messageReveal\.reveal,/);
   // 通知点击 / 全库搜索的定位目标必须被消费（此前桌面只 set 没人读）。
-  assert.match(pane, /const \{ pendingTarget, consumePendingTarget \} = useApp\(\);/);
+  assert.match(pane, /const \{[^}]*pendingTarget[^}]*consumePendingTarget[^}]*\} = useApp\(\);/);
   assert.match(pane, /pendingTarget,\s*consumePendingTarget,\s*activeSessionId,\s*ready,/);
 });
 

@@ -16,6 +16,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../../../../src/context/AppContext.js';
 import { useTranslation } from '../../../../src/i18n/I18nContext.js';
 import { captureAppScreen } from '../../../../src/screenWatch/capture.js';
+import { THREAD_IDLE_MS, getScreenWatchThreads } from '../../../../src/screenWatch/threads.js';
 import {
   resolveScreenWatchCapabilities,
   useScreenWatchComments,
@@ -24,17 +25,19 @@ import { maskSecrets } from '../../../../src/storage/secrets.js';
 import { Alert } from '../../platform/alert.js';
 import { getBridge } from '../../platform/bridge.js';
 import { mediaUrl } from '../../platform/mediaUrl.js';
-import { Button, Card, Row, Select } from '../../settings/ui.jsx';
+import { Button, Card, Row, Select, TextInput } from '../../settings/ui.jsx';
 import OverlayAvatarCard from './OverlayAvatarCard.jsx';
 
-export default function ScreenWatchScreen({ palette, fonts }) {
+export default function ScreenWatchScreen({ palette, fonts, onOpenChat = null }) {
   const { t } = useTranslation();
-  const { characters } = useApp();
+  const { characters, ensureCharacterSession, setPendingQuote, switchSession } = useApp();
   const list = Array.isArray(characters) ? characters : [];
   const [characterId, setCharacterId] = useState('');
   const [vision, setVision] = useState(null);
   const [capturing, setCapturing] = useState(false);
   const [shot, setShot] = useState('');
+  const [thread, setThread] = useState(null);
+  const [draft, setDraft] = useState('');
 
   const comments = useScreenWatchComments({ characters: list, defaultCharacterId: characterId });
 
@@ -89,6 +92,56 @@ export default function ScreenWatchScreen({ palette, fonts }) {
       setCapturing(false);
     }
   }, [capturing, comments, t]);
+
+  // 当前对话（只读展示）：不在展示路径上创建对话，创建只发生在真正生成时。
+  const reloadThread = useCallback(async () => {
+    if (!characterId) {
+      setThread(null);
+      return;
+    }
+    try {
+      const threads = await getScreenWatchThreads();
+      const now = Date.now();
+      setThread(threads.find(item => (
+        item.characterId === characterId && now - item.updatedAt <= THREAD_IDLE_MS
+      )) || null);
+    } catch (error) {
+      setThread(null);
+    }
+  }, [characterId]);
+
+  useEffect(() => { reloadThread(); }, [reloadThread]);
+  useEffect(() => {
+    if (comments.comments.length > 0) reloadThread();
+  }, [comments.comments.length, reloadThread]);
+
+  const handleSendText = async () => {
+    const text = String(draft || '').trim();
+    if (!text || comments.generating) return;
+    setDraft('');
+    await comments.generate({ userText: text });
+  };
+
+  const handleQuoteComment = async comment => {
+    if (!comment || !comment.characterId) return;
+    try {
+      const session = await ensureCharacterSession(comment.characterId);
+      if (!session || !session.id) throw new Error('no-session');
+      setPendingQuote({
+        sessionId: session.id,
+        payload: {
+          id: '',
+          name: comment.characterName || t('common.characterFallback'),
+          role: 'assistant',
+          text: comment.text,
+        },
+      });
+      if (typeof switchSession === 'function') await switchSession(session.id).catch(() => {});
+      if (typeof onOpenChat === 'function') onOpenChat();
+    } catch (error) {
+      Alert.alert(t('screenWatch.quoteFailed.title'), t('screenWatch.quoteFailed.body'));
+    }
+  };
 
   const busy = capturing || comments.generating;
   const roleOptions = list.map(item => ({
@@ -203,9 +256,69 @@ export default function ScreenWatchScreen({ palette, fonts }) {
           </div>
         ) : null}
 
+        {/* 和角色聊聊屏幕（手机 screenWatch.talk）：纯文字对话同样落进看屏幕线程。 */}
+        <div style={{
+          border: `1px solid ${palette.divider}`,
+          borderRadius: 8,
+          padding: '8px 10px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+        }}
+        >
+          <strong style={{ fontSize: fonts.scaled(12) }}>{t('screenWatch.talk.title')}</strong>
+          <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint, lineHeight: 1.6 }}>
+            {thread && thread.entries && thread.entries.length > 0
+              ? t('screenWatch.talk.hintActive', { count: thread.entries.length })
+              : t('screenWatch.talk.hint')}
+          </div>
+          {thread && Array.isArray(thread.entries) && thread.entries.length > 0 ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {thread.entries.slice(-6).map(entry => (
+                <div key={entry.id} style={{ fontSize: fonts.scaled(11), lineHeight: 1.6 }}>
+                  <span style={{ fontWeight: 600, color: palette.primaryMuted || palette.primary }}>
+                    {entry.role === 'user'
+                      ? t('screenWatch.talk.you')
+                      : (String((list.find(item => item.id === characterId) || {}).name || '').trim() || t('common.characterFallback'))}
+                  </span>
+                  <span style={{ color: palette.text }}>: {String(entry.text || '')}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          <Row>
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <TextInput
+                value={draft}
+                onChange={setDraft}
+                placeholder={t('screenWatch.talk.placeholder')}
+                palette={palette}
+                fonts={fonts}
+                disabled={comments.generating}
+              />
+            </div>
+            <Button
+              label={t('screenWatch.talk.send')}
+              onClick={() => { handleSendText().catch(() => {}); }}
+              palette={palette}
+              fonts={fonts}
+              primary
+              disabled={comments.generating || !String(draft || '').trim() || !characterId}
+            />
+          </Row>
+        </div>
+
         {comments.error ? (
           <div style={{ fontSize: fonts.scaled(11), color: palette.danger || '#ff5a5f', whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>
             {comments.error}
+            <div style={{ marginTop: 4 }}>
+              <Button
+                label={t('common.retry')}
+                onClick={() => { comments.retry().catch(() => {}); }}
+                palette={palette}
+                fonts={fonts}
+              />
+            </div>
           </div>
         ) : null}
 
@@ -239,20 +352,39 @@ export default function ScreenWatchScreen({ palette, fonts }) {
                 <div style={{ fontSize: fonts.scaled(12), lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>
                   {String(comment.text || '')}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => comments.remove(comment.id)}
-                  style={{
-                    border: 'none',
-                    background: 'transparent',
-                    color: palette.textFaint,
-                    fontSize: fonts.scaled(10),
-                    cursor: 'pointer',
-                    padding: 0,
-                  }}
-                >
-                  {t('common.delete')}
-                </button>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    onClick={() => comments.remove(comment.id)}
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      color: palette.textFaint,
+                      fontSize: fonts.scaled(10),
+                      cursor: 'pointer',
+                      padding: 0,
+                    }}
+                  >
+                    {t('common.delete')}
+                  </button>
+                  {comment.characterId ? (
+                    <button
+                      type="button"
+                      onClick={() => { handleQuoteComment(comment).catch(() => {}); }}
+                      style={{
+                        border: 'none',
+                        background: 'transparent',
+                        color: palette.primary,
+                        fontSize: fonts.scaled(10),
+                        cursor: 'pointer',
+                        padding: 0,
+                        textDecoration: 'underline',
+                      }}
+                    >
+                      {t('screenWatch.quote')}
+                    </button>
+                  ) : null}
+                </div>
               </div>
             </div>
           ))}

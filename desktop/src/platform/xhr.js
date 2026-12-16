@@ -9,6 +9,16 @@
 // `!xhr.status || 2xx`，明确允许 status 尚未到达时的早到增量；abort 在已结算后
 // 不再触发 onabort（对齐 RN 的 XHR 行为，见 api.js:491 注释）。
 import { createLazyDefault } from './bridge.js';
+import { formDataToMultipart } from './fetch.js';
+
+function base64ToBytes(base64) {
+  const binary = typeof atob === 'function'
+    ? atob(String(base64 || ''))
+    : Buffer.from(String(base64 || ''), 'base64').toString('binary');
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
 
 export function createXHRFactory(bridge) {
   return class DesktopXMLHttpRequest {
@@ -19,7 +29,10 @@ export function createXHRFactory(bridge) {
       this.onload = null;
       this.onerror = null;
       this.onabort = null;
+      this.responseType = '';
+      this.response = null;
       this._text = '';
+      this._binaryChunks = [];
       this._headers = {};
       this._method = 'GET';
       this._url = '';
@@ -47,11 +60,24 @@ export function createXHRFactory(bridge) {
     send(body) {
       if (this._settled || this._requestId !== null) return;
       this._unsubscribe = bridge.http.onEvent(event => this._onEvent(event));
+      // multipart：共享层用 RN 形状的 FormData（append 文件项 {uri,name,type}）时
+      // 转成主进程可组装的结构；不是的仍按字符串/JSON 发。
+      let payloadBody = body == null ? null : String(body);
+      if (body && typeof body === 'object' && Array.isArray(body._parts)) {
+        try {
+          const { fields, file } = formDataToMultipart(body);
+          payloadBody = { multipart: { fields, file } };
+        } catch (error) {
+          this._fail(error);
+          return;
+        }
+      }
       bridge.http.start({
         method: this._method,
         url: this._url,
         headers: this._headers,
-        body: body == null ? null : String(body),
+        body: payloadBody,
+        responseType: this.responseType === 'arraybuffer' ? 'arraybuffer' : 'text',
       }).then(result => {
         this._requestId = result && result.requestId;
         // 极端竞态：abort 在 start 返回前被调用 —— 补发中止。
@@ -79,11 +105,17 @@ export function createXHRFactory(bridge) {
             if (event.seq <= this._lastSeq) return; // 乱序/重复块丢弃
             this._lastSeq = event.seq;
           }
-          this._text += String(event.text || '');
+          // 二进制模式（云 TTS 的 arraybuffer 响应）：主进程按块送 base64。
+          if (event.base64 !== undefined) {
+            this._binaryChunks.push(base64ToBytes(event.base64));
+          } else {
+            this._text += String(event.text || '');
+          }
           if (typeof this.onprogress === 'function') this.onprogress();
           break;
         }
         case 'done':
+          this._finalizeResponse();
           if (this._settle()) {
             this.readyState = 4;
             if (typeof this.onload === 'function') this.onload();
@@ -97,6 +129,36 @@ export function createXHRFactory(bridge) {
           break;
         default:
           break;
+      }
+    }
+
+    _finalizeResponse() {
+      if (this.responseType === 'arraybuffer') {
+        const chunks = this._binaryChunks;
+        let total = 0;
+        for (const chunk of chunks) total += chunk.length;
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) {
+          merged.set(chunk, offset);
+          offset += chunk.length;
+        }
+        this._binaryChunks = [];
+        this.response = merged.buffer;
+      } else if (this.responseType === 'blob') {
+        const chunks = this._binaryChunks;
+        let total = 0;
+        for (const chunk of chunks) total += chunk.length;
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) {
+          merged.set(chunk, offset);
+          offset += chunk.length;
+        }
+        this._binaryChunks = [];
+        this.response = new Blob([merged]);
+      } else {
+        this.response = this._text;
       }
     }
 

@@ -27,17 +27,12 @@ import useDesktopCharacterDraft from './useDesktopCharacterDraft.js';
 import { setCharacterEditGuard } from '../../../src/character/characterEditGuard.js';
 import { Alert } from '../platform/alert.js';
 import CharacterOverrideCard from './CharacterOverrideCard.jsx';
+import CharacterRawCard from './CharacterRawCard.jsx';
 import { getBridge } from '../platform/bridge.js';
 import { documentDirectory } from '../platform/fileSystem.js';
 import { mediaUrl } from '../platform/mediaUrl.js';
 import { Button, Card, Divider, Field, Row, Select, TextInput, Toggle } from '../settings/ui.jsx';
-
-const VOICE_MODES = ['text', 'voice-text', 'voice'];
-const VOICE_LABELS = {
-  text: 'character.fields.voice.text',
-  'voice-text': 'character.fields.voice.voiceText',
-  voice: 'character.fields.voice.voice',
-};
+import { VOICE_MODES, VOICE_LABELS } from './voiceLabels.js';
 
 // 正则作用范围（placement 数字与共享层一致：1=用户输入，2=AI 输出）。
 const REGEX_PLACEMENT_OPTIONS = [
@@ -414,7 +409,7 @@ export default function CharacterEditScreen({ character, palette, fonts, onSaved
   };
 
   const save = async () => {
-    if (busy || !character) return;
+    if (busy || !character) return false;
     setBusy(true);
     try {
       const next = characterWithFormState(character, form);
@@ -438,16 +433,22 @@ export default function CharacterEditScreen({ character, palette, fonts, onSaved
       // 保存成功即无「未保存的编辑」：草稿必须清掉，否则下次进来会问「恢复吗」。
       draft.clearDraft();
       Alert.alert(t('settings.api.saved.title'), t('settings.api.saved.body'));
+      return true;
     } catch (error) {
       if (error && error.code === 'CHARACTER_CONFLICT') {
         Alert.alert(t('character.detail.conflict.title'), t('character.detail.conflict.body'));
       } else {
         Alert.alert(t('character.edit.alert.saveFailed.title'), t('character.edit.alert.saveFailed.body'));
       }
+      return false;
     } finally {
       setBusy(false);
     }
   };
+  // tab 拦截可能长期持有保存回调（guard.dirty 只在脏状态翻转时重注册），
+  // 因此用 ref 转发到最新闭包：否则「保存并离开」会拿着首次渲染的 form 去保存。
+  const saveRef = useRef(null);
+  saveRef.current = save;
 
   // 导入到制卡工坊：把当前角色读进制卡草稿，去「扩展 → 制卡」用 AI 继续改。
   // 与手机 CharacterDetailScreen.onImportToForge 同一套共享函数：
@@ -490,11 +491,9 @@ export default function CharacterEditScreen({ character, palette, fonts, onSaved
     );
   };
 
-  // 注册「未保存编辑」到共享信箱：宿主切换 tab 时读取它并拦截。
-  // 与手机 App.js 的 tabPress 拦截共用同一份判定（characterEditGuard.js），
-  // 桌面只是把「注册」放在编辑页挂载期、「读取」放在 tab 点击处。
+  // 注册「未保存编辑」到共享信箱：宿主切换 tab 时读取它并拦截（与手机 tabPress 共用判定）。
   useEffect(() => {
-    setCharacterEditGuard({ dirty, save: async () => { await save(); return true; } });
+    setCharacterEditGuard({ dirty, save: async () => saveRef.current() });
     return () => setCharacterEditGuard({ dirty: false });
   }, [dirty]);
 
@@ -624,6 +623,8 @@ export default function CharacterEditScreen({ character, palette, fonts, onSaved
           </div>
         </Field>
 
+        <CharacterRawCard character={character} palette={palette} fonts={fonts} />
+
         <Divider palette={palette} />
 
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
@@ -743,6 +744,17 @@ export default function CharacterEditScreen({ character, palette, fonts, onSaved
                 tone={palette.danger || '#ff5a5f'}
               />
             </Row>
+            <TextInput
+              value={preset.description || ''}
+              onChange={value => patch({
+                presets: form.presets.map((item, position) => (
+                  position === index ? { ...item, description: value } : item
+                )),
+              })}
+              placeholder={t('preset.editor.descPlaceholder')}
+              palette={palette}
+              fonts={fonts}
+            />
             <textarea
               value={preset.prompt || ''}
               onChange={event => patch({
@@ -770,14 +782,7 @@ export default function CharacterEditScreen({ character, palette, fonts, onSaved
         ))}
 
         <Row>
-          <Button
-            label={busy ? t('backup.progress.ratio') : t('settings.persona.save')}
-            onClick={save}
-            palette={palette}
-            fonts={fonts}
-            primary
-            disabled={busy}
-          />
+          <Button label={busy ? t('backup.progress.ratio') : t('character.edit.save')} onClick={save} palette={palette} fonts={fonts} primary disabled={busy} />
           {dirty ? (
             <span style={{ fontSize: fonts.scaled(11), color: palette.danger || '#ff5a5f' }}>{t('settings.api.dirty.title')}</span>
           ) : null}

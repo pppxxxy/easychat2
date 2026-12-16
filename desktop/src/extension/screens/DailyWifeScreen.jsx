@@ -18,6 +18,7 @@ import {
   pickDailyCharacter,
 } from '../../../../src/games/dailyWife.js';
 import { Button } from '../../settings/ui.jsx';
+import { mediaUrl } from '../../platform/mediaUrl.js';
 
 const MODES = ['wife', 'husband'];
 
@@ -142,7 +143,7 @@ export default function DailyWifeScreen({ palette, fonts, onBack }) {
           >
             {picked.avatarUri ? (
               <img
-                src={String(picked.avatarUri)}
+                src={mediaUrl(picked.avatarUri) || ''}
                 alt=""
                 style={{ width: 96, height: 96, borderRadius: 999, objectFit: 'cover' }}
               />

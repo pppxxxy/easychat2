@@ -11,6 +11,7 @@ import { mediaUrl } from '../platform/mediaUrl.js';
 import { confirmCharacterDelete } from './characterDeleteConfirm.js';
 import { characterSummary, filterCharacters, sortCharacters } from './libraryView.js';
 // 多选判据与「是否删光整库」都用共享实现（手机 CharacterLibraryScreen 同源）。
+import { isValidAigcMeta } from '../../../src/aigc/attribution.js';
 import { selectableCharacterIds, shouldDeleteEverything } from '../../../src/character/characterLibraryDelete.js';
 import { exportCharacterCard } from '../backup/services.js';
 import CharacterShareDialog from './CharacterShareDialog.jsx';
@@ -357,6 +358,21 @@ export default function CharacterLibraryScreen({
                         {character.name || t('character.detail.unnamed')}
                       </strong>
                       {character.pinned ? <span title={t('character.library.a11y.pinCharacter')}>📌</span> : null}
+                      {isValidAigcMeta(character.aigcMeta) ? (
+                        <span
+                          title={t('character.library.aigcBadge', { code: character.aigcMeta.contentCode || '' })}
+                          style={{
+                            fontSize: fonts.scaled(9),
+                            padding: '1px 6px',
+                            borderRadius: 999,
+                            border: `1px solid ${palette.divider}`,
+                            color: palette.textFaint,
+                            flex: 'none',
+                          }}
+                        >
+                          AI
+                        </span>
+                      ) : null}
                     </div>
                     <div style={{
                       marginTop: 3,

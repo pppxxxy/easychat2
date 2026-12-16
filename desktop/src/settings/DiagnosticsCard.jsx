@@ -16,15 +16,47 @@ import {
   formatDiagnostics,
   getDiagnostics,
 } from '../../../src/storage/diagnostics.js';
+import {
+  clearPerfSamples,
+  getPerfSamples,
+  setPerfProbeEnabled,
+  summarizePerfSamples,
+} from '../../../src/logging/perfProbe.js';
+import { getPerfProbeEnabled, savePerfProbeEnabled } from '../../../src/storage/settings/perfProbe.js';
 import { Alert } from '../platform/alert.js';
 import { setStringAsync } from '../platform/clipboard.js';
-import { Button, Card, Row } from './ui.jsx';
+import { Button, Card, Row, Toggle } from './ui.jsx';
 
 export default function DiagnosticsCard({ palette, fonts }) {
   const { t } = useTranslation();
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [perfEnabled, setPerfEnabled] = useState(false);
+  const [perfSamples, setPerfSamples] = useState([]);
+  const perfSummary = summarizePerfSamples(perfSamples);
+
+  useEffect(() => {
+    setPerfSamples(getPerfSamples());
+    getPerfProbeEnabled()
+      .then(stored => {
+        setPerfEnabled(stored === true);
+        if (stored === true) setPerfProbeEnabled(true);
+      })
+      .catch(() => {});
+  }, []);
+
+  const togglePerf = next => {
+    const value = next === true;
+    // 先同步内存态再落盘；落盘失败必须还原（否则界面显示开启、重启后样本仍为空）。
+    setPerfProbeEnabled(value);
+    setPerfEnabled(value);
+    savePerfProbeEnabled(value).catch(() => {
+      setPerfProbeEnabled(!value);
+      setPerfEnabled(!value);
+      Alert.alert(t('diagnostics.perf.saveFailed.title'), t('diagnostics.perf.saveFailed.body'));
+    });
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -77,6 +109,54 @@ export default function DiagnosticsCard({ palette, fonts }) {
 
   return (
     <Card title={t('diagnostics.title')} hint={t('diagnostics.hint')} palette={palette} fonts={fonts}>
+      <div style={{
+        border: `1px solid ${palette.divider}`,
+        borderRadius: 10,
+        padding: '10px 12px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 6,
+      }}
+      >
+        <Toggle
+          checked={perfEnabled}
+          onChange={togglePerf}
+          label={t('diagnostics.perf.title')}
+          palette={palette}
+          fonts={fonts}
+        />
+        <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint, lineHeight: 1.6 }}>
+          {t('diagnostics.perf.hint')}
+        </div>
+        <div style={{ fontSize: fonts.scaled(11), color: palette.textMuted }}>
+          {perfSummary.count === 0
+            ? t('diagnostics.perf.empty')
+            : t('diagnostics.perf.count', { count: perfSummary.count })}
+        </div>
+        {perfSummary.worst ? (
+          <div style={{ fontSize: fonts.scaled(11), color: palette.textMuted }}>
+            {t('diagnostics.perf.worst', {
+              label: perfSummary.worst.label,
+              ms: Math.round(perfSummary.worst.ms),
+            })}
+          </div>
+        ) : null}
+        <Row>
+          <Button
+            label={t('diagnostics.perf.refresh')}
+            onClick={() => setPerfSamples(getPerfSamples())}
+            palette={palette}
+            fonts={fonts}
+          />
+          <Button
+            label={t('diagnostics.perf.clearSamples')}
+            onClick={() => { clearPerfSamples(); setPerfSamples([]); }}
+            palette={palette}
+            fonts={fonts}
+            disabled={perfSummary.count === 0}
+          />
+        </Row>
+      </div>
       {failed ? (
         <div style={{ fontSize: fonts.scaled(11), color: palette.danger || '#ff5a5f', lineHeight: 1.6 }}>
           {t('diagnostics.readFailed')}

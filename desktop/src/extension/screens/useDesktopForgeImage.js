@@ -66,15 +66,27 @@ export default function useDesktopForgeImage({ onApply }) {
         size: target === 'bg' ? '1024x1536' : '1024x1024',
         config: settings && settings.providers ? settings.providers[provider.id] : undefined,
       });
-      const base64 = String((result && result.base64) || '');
-      if (!base64) throw new Error('image-empty');
-      const ext = String((result && result.mime) || '').includes('png') ? 'png' : 'jpg';
+      // generateImage 返回 { images: [{ base64 | url }], raw }（共享层 parseImages 的形状）。
+      const first = Array.isArray(result && result.images) ? result.images[0] : null;
+      const raw = String((first && (first.base64 || first.url)) || '');
+      if (!raw) throw new Error('image-empty');
+      const field = target === 'bg' ? 'bgUri' : 'avatarUri';
+      const isUrl = /^https?:/i.test(raw) || /^data:image\//i.test(raw);
+      const ext = /png/i.test(String(result && result.mime))
+        || (/^data:image\/png/i.test(raw))
+        || (!isUrl && !raw.startsWith('data:image/jpeg') && /\.png(?:$|\?)/i.test(raw))
+        ? 'png'
+        : 'jpg';
       const filePath = `${documentDirectory}${IMAGE_DIR}/forge-${target}-${Date.now()}.${ext}`;
       await getBridge().fs.mkdir(`${documentDirectory}${IMAGE_DIR}`, true).catch(() => {});
-      await getBridge().fs.write(filePath, base64, 'base64');
+      if (isUrl && /^https?:/i.test(raw)) {
+        await getBridge().fs.download(raw, filePath);
+      } else {
+        const base64 = raw.replace(/^data:[^;]+;base64,/, '');
+        await getBridge().fs.write(filePath, base64, 'base64');
+      }
       // 登记媒体保护：否则孤儿回收会把这张刚生成的图当垃圾删掉。
       markMediaWrite(filePath);
-      const field = target === 'bg' ? 'bgUri' : 'avatarUri';
       if (typeof onApply === 'function') onApply({ [field]: filePath });
       return filePath;
     } catch (caught) {

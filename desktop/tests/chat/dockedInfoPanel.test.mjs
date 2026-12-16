@@ -52,13 +52,16 @@ test('停靠判定：窄窗口不停靠（回落模态），变窄时自动收�
 
 test('ChatPane：宽窗口停靠、窄窗口回落，模态集合仍然挂载', () => {
   const pane = read('src', 'provider', 'ChatPane.jsx');
+  // 菜单条目已外提到 buildChatMoreMenuProps（守住 800 行棘轮），六个入口的判定原样保留。
+  const menuProps = read('src', 'chat', 'buildChatMoreMenuProps.js');
   assert.match(pane, /const dock = useChatDock\(\);/);
   assert.match(pane, /const openInfo = \(tab, fallback\) => \(dock\.canDock \? dock\.open\(tab\) : fallback\(\)\);/);
+  assert.match(pane, /buildChatMoreMenuProps\(\{/);
   // 六个入口都走 openInfo，且回落仍是原来的打开方式。
-  assert.match(pane, /onOpenStats: \(\) => openInfo\('stats', \(\) => openOverlay\('stats'\)\)/);
-  assert.match(pane, /onOpenExport: \(\) => openInfo\('export', \(\) => openOverlay\('export'\)\)/);
-  assert.match(pane, /onOpenModel: \(\) => openInfo\('model', modelThinking\.openModelPanel\)/);
-  assert.match(pane, /onOpenThinking: \(\) => openInfo\('thinking', modelThinking\.openThinkingPanel\)/);
+  assert.match(menuProps, /onOpenStats: \(\) => openInfo\('stats', \(\) => openOverlay\('stats'\)\)/);
+  assert.match(menuProps, /onOpenExport: \(\) => openInfo\('export', \(\) => openOverlay\('export'\)\)/);
+  assert.match(menuProps, /onOpenModel: \(\) => openInfo\('model', modelThinking\.openModelPanel\)/);
+  assert.match(menuProps, /onOpenThinking: \(\) => openInfo\('thinking', modelThinking\.openThinkingPanel\)/);
   // 窄窗口的模态集合必须还在（否则回落无处可去）。
   assert.match(pane, /<ChatInfoPanels/);
   // 右栏与消息列并排：外层一行 + 内层原列 + 条件右栏。

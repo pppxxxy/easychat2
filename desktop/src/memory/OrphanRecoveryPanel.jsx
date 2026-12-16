@@ -14,6 +14,7 @@ import { useCallback, useState } from 'react';
 
 import { useApp } from '../../../src/context/AppContext.js';
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
+import { guessCharacterIdForMessages } from '../../../src/context/sessionLibrary.js';
 import { findOrphanSessions, restoreSession } from '../../../src/storage/sessionList.js';
 import { Alert } from '../platform/alert.js';
 import { Button, Card, Row, Select } from '../settings/ui.jsx';
@@ -90,7 +91,24 @@ export default function OrphanRecoveryPanel({ palette, fonts }) {
             {t('memory.recoverNotice', { count: orphans.length })}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {orphans.map(orphan => (
+            {orphans.map(orphan => {
+              const speakerCount = Array.isArray(orphan.speakers) ? orphan.speakers.length : 0;
+              const guessedId = guessCharacterIdForMessages(
+                [{ role: 'assistant', text: orphan.greeting }],
+                characters,
+                { userName: '' }
+              );
+              const stamp = Number(orphan.updatedAt) || 0;
+              const timeText = stamp > 0
+                ? new Date(stamp).toLocaleString()
+                : t('sessionRecovery.timeUnknown');
+              const options = [...(Array.isArray(characters) ? characters : [])]
+                .sort((a, b) => (a.id === guessedId ? -1 : (b.id === guessedId ? 1 : 0)))
+                .map(item => ({
+                  value: item.id,
+                  label: `${item.name || t('common.unnamedCharacter')}${item.id === guessedId ? ` · ${t('sessionRecovery.recommended')}` : ''}`,
+                }));
+              return (
               <div
                 key={orphan.sessionId}
                 style={{
@@ -98,25 +116,21 @@ export default function OrphanRecoveryPanel({ palette, fonts }) {
                   borderRadius: 8,
                   padding: '7px 10px',
                   display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
+                  flexDirection: 'column',
+                  gap: 6,
                 }}
               >
-                <span style={{
-                  flex: 1,
-                  minWidth: 0,
-                  fontSize: fonts.scaled(11),
-                  color: palette.textMuted,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-                >
-                  {orphan.sessionId}
-                </span>
+                <div style={{ fontSize: fonts.scaled(12), color: palette.text, lineHeight: 1.6 }}>
+                  {String(orphan.preview || '').trim() || t('sessionRecovery.noPreview')}
+                </div>
+                <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint }}>
+                  {t('sessionRecovery.meta', { count: Number(orphan.messageCount) || 0, time: timeText })}
+                  {speakerCount >= 2 ? t('sessionRecovery.metaGroupSuffix', { count: speakerCount }) : ''}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Select
                   value={assign[orphan.sessionId] || ''}
-                  options={characterOptions}
+                  options={options.length > 0 ? options : characterOptions}
                   onChange={value => setAssign(current => ({ ...current, [orphan.sessionId]: value }))}
                   palette={palette}
                   fonts={fonts}
@@ -129,8 +143,10 @@ export default function OrphanRecoveryPanel({ palette, fonts }) {
                   fonts={fonts}
                   disabled={busy || !assign[orphan.sessionId]}
                 />
+                </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </>
       ) : null}

@@ -15,6 +15,7 @@ import { createWorldEntry, WORLD_POSITION_LABELS } from '../../../../src/charact
 import { makeCharacterPresetId } from '../../../../src/character/characterPresets.js';
 import { isUnsafeRegexPattern } from '../../../../src/prompt/regexEngine.js';
 import { Button, Field, Row, TextInput, Toggle } from '../../settings/ui.jsx';
+import { FieldAssistBox } from './forgeAssist.jsx';
 
 // 世界书位置的文案来自共享层（cardParser/worldInfo.js 的 WORLD_POSITION_LABELS），
 // 这里不另造一份——两份中文迟早漂移，而且模块级硬编码中文会被 i18n 规则拦下。
@@ -76,6 +77,13 @@ export default function ForgeAdvancedPanels({ draft, onChange, palette, fonts })
           palette={palette}
           fonts={fonts}
         />
+        <FieldAssistBox
+          fieldLabel={t('forge.systemPrompt.label')}
+          currentValue={String(draft.systemPrompt || '')}
+          palette={palette}
+          fonts={fonts}
+          onApply={value => onChange({ ...draft, systemPrompt: value })}
+        />
       </Field>
 
       {/* ---- 世界书 ---- */}
@@ -123,6 +131,13 @@ export default function ForgeAdvancedPanels({ draft, onChange, palette, fonts })
               placeholder={t('character.editor.world.contentPlaceholder')}
               palette={palette}
               fonts={fonts}
+            />
+            <FieldAssistBox
+              fieldLabel={t('forge.assist.entryFallback')}
+              currentValue={String(entry.content || '')}
+              palette={palette}
+              fonts={fonts}
+              onApply={value => updateEntry('worldInfo', index, { content: value })}
             />
             <Toggle
               checked={entry.constant === true}
@@ -198,6 +213,23 @@ export default function ForgeAdvancedPanels({ draft, onChange, palette, fonts })
                   />
                 </div>
               </Row>
+              {/* 作用方向开关（手机 CardForgeEditor 同口径）：仅替换展示 / 仅用于提示词。 */}
+              <Row>
+                <Toggle
+                  checked={script.markdownOnly === true}
+                  onChange={value => updateEntry('regexScripts', index, { markdownOnly: value })}
+                  label={t('forge.regex.markdownOnly')}
+                  palette={palette}
+                  fonts={fonts}
+                />
+                <Toggle
+                  checked={script.promptOnly === true}
+                  onChange={value => updateEntry('regexScripts', index, { promptOnly: value })}
+                  label={t('forge.regex.promptOnly')}
+                  palette={palette}
+                  fonts={fonts}
+                />
+              </Row>
             </div>
           );
         })}
@@ -232,6 +264,13 @@ export default function ForgeAdvancedPanels({ draft, onChange, palette, fonts })
               placeholder={t('forge.preset.contentPlaceholder')}
               palette={palette}
               fonts={fonts}
+            />
+            <FieldAssistBox
+              fieldLabel={t('forge.preset.groupLabel')}
+              currentValue={String(preset.prompt || '')}
+              palette={palette}
+              fonts={fonts}
+              onApply={value => updateEntry('presets', index, { prompt: value })}
             />
             {/* 启用开关：注入侧按 enabled !== false 过滤，关掉的预设不参与拼装。 */}
             <Toggle

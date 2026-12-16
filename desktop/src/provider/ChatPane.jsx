@@ -11,12 +11,9 @@ import { groupDisplayName, speakerNameOf } from '../group/groupModel.js';
 import GroupSettingsPanel from '../group/GroupSettingsPanel.jsx';
 import MentionPicker from '../group/MentionPicker.jsx';
 import GroupHeaderBar from '../chat/GroupHeaderBar.jsx';
-import CompactFocusDialog from '../chat/CompactFocusDialog.jsx';
 import ConversationCardPanel from '../chat/ConversationCardPanel.jsx';
-import SwitcherPanel from '../chat/SwitcherPanel.jsx';
 import PanelShell from '../chat/PanelShell.jsx';
 import ChatComposer from './ChatComposer.jsx';
-import RunningNoticeBar from '../chat/RunningNoticeBar.jsx';
 import MemorySummaryPanel from '../chat/MemorySummaryPanel.jsx';
 import { countCompactionMessages } from '../../../src/chat/sessionCompaction.js';
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
@@ -42,7 +39,6 @@ import ScrollScrubber from '../chat/ScrollScrubber.jsx';
 import useDesktopScrubber from '../chat/useDesktopScrubber.js';
 import useMessageSelection from '../chat/useMessageSelection.js';
 import useDesktopModelThinking from '../chat/useDesktopModelThinking.js';
-import { ModelPanel, ThinkingPanel } from '../chat/ModelThinkingPanels.jsx';
 import ContextUsageBar from '../chat/ContextUsageBar.jsx';
 import GreetingPicker from '../chat/GreetingPicker.jsx';
 import ChatInfoPanels from '../chat/ChatInfoPanels.jsx';
@@ -57,10 +53,23 @@ import StickerNameDialog from '../stickers/StickerNameDialog.jsx';
 import StickerPanel from '../stickers/StickerPanel.jsx';
 import useDesktopStickers from '../stickers/useDesktopStickers.js';
 import useDesktopChat from './useDesktopChat.js';
+import useDesktopVoiceSend from '../chat/useDesktopVoiceSend.js';
 import useDesktopChatSearch from '../chat/useDesktopChatSearch.js';
 import useDesktopMemorySummary from '../chat/useDesktopMemorySummary.js';
+import useAutoCompact from '../../../src/chat/useAutoCompact.js';
+import { buildChatMoreMenuProps } from '../chat/buildChatMoreMenuProps.js';
+import ChatSettingsPanel from '../chat/ChatSettingsPanel.jsx';
+import DesktopRunningNotice from '../chat/DesktopRunningNotice.jsx';
+import ChatModelDialogs from '../chat/ChatModelDialogs.jsx';
+import ChatSwitcherDialog from '../chat/ChatSwitcherDialog.jsx';
+import { runCardCommand } from '../chat/cardCommand.js';
+import useDesktopPendingQuote from '../chat/useDesktopPendingQuote.js';
+import { handleQuoteClick } from '../chat/quoteClick.js';
 
-export default function ChatPane({ palette, fonts, tokens, onEditCharacter = null, onOpenTranscription = null, onOpenNotice = null }) {
+// `/compact` 或 `compact`（可带关注点）：把当前会话总结入记忆（与手机同一条指令）。
+const COMPACT_COMMAND_PATTERN = /^\/?compact(?:\s+([\s\S]+))?$/i;
+
+export default function ChatPane({ palette, fonts, tokens, onEditCharacter = null, onOpenTranscription = null, onOpenNotice = null, onOpenSystemSettings = null }) {
   const { t } = useTranslation();
   const chat = useDesktopChat();
   const {
@@ -87,6 +96,8 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
   const lastCountRef = useRef(0);
   const [dragOver, setDragOver] = useState(false);
   const [menu, setMenu] = useState(null);
+  // 「生成角色卡」的来源消息：null = 整段会话；选中若干条时只把选中消息交给面板。
+  const [cardMessages, setCardMessages] = useState(null);
   // 上下文占用：窗口取当前模型声明值（桌面无本地模型），只在消息条数变化时重算。
   const usage = useDesktopContextUsage({ messages, characterId });
   const [usageDismissed, setUsageDismissed] = useState(false);
@@ -101,9 +112,29 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
     ? groupDisplayName(activeSession, memberNames, t('common.groupChat'), t('character.library.group.nameJoin'))
     : '';
   const compact = useDesktopCompaction({ setMessages, messagesRef: chat.messagesRef, characterId, usage });
+  // 自动压缩（与手机 useAutoCompact 同一判定）：此前设置开关在桌面是死的，
+  // 上下文涨到阈值也不会压缩，直到请求超限报错。静默触发（不弹成功/失败框）。
+  const compactBusyRef = useRef(false);
+  useEffect(() => { compactBusyRef.current = compact.compactBusy; }, [compact.compactBusy]);
+  useAutoCompact({
+    enabled: chat.chatOptions ? chat.chatOptions.autoCompact !== false : true,
+    contextUsage: usage,
+    isSending,
+    messages,
+    compactBusyRef,
+    onCompact: options => compact.compact({ ...(options || {}), silent: true }),
+    modelOutputCap: usage.maxOutput,
+  });
   // 定位到某条消息（先扩窗再滚）：搜索 / 定位条 / 通知点击 / 全库搜索共用同一套，
   // pendingTarget 的消费也在这个 hook 里（此前桌面只 set 没人读）。
-  const { pendingTarget, consumePendingTarget } = useApp();
+  const { pendingTarget, consumePendingTarget, pendingQuote, consumePendingQuote } = useApp();
+  useDesktopPendingQuote({
+    ready,
+    pendingQuote,
+    consumePendingQuote,
+    activeSessionId,
+    setQuoteTarget: chat.setQuoteTarget,
+  });
   const messageReveal = useDesktopMessageReveal({
     messages,
     scrollRef,
@@ -225,6 +256,25 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
     sendMessage: chat.sendMessage,
     getInput: chat.getInput,
   });
+  // 表情包列表回填给聊天编排：助手回复的 [[表情包:名称]] 解析与提示词注入都要读它。
+  useEffect(() => {
+    chat.setStickers(stickersApi.stickers);
+  }, [chat.setStickers, stickersApi.stickers]);
+  // 语音消息：录音 → 转写（共享 transcribeAudio）→ 发送（共享 createVoiceMessage）。
+  const voiceApi = useDesktopVoiceSend({
+    ready,
+    isSending,
+    isGroup,
+    sessionOwnerMissing: chat.sessionOwnerMissing,
+    selectionOpen: selection.selecting,
+    greetingReady: chat.greetingReady,
+    activeSessionId,
+    characterId,
+    captureSessionGuard: chat.captureSessionGuard,
+    isSessionGuardCurrent: chat.isSessionGuardCurrent,
+    sendMessage: chat.sendMessage,
+    requestGreeting: purpose => greeting.open(purpose),
+  });
 
   useEffect(() => {
     globalThis.__easychat2Chat = {
@@ -284,6 +334,18 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
       }
       return;
     }
+    // /compact 指令（手机 ChatScreen.onSend 同一分支）：显式输入即代表意图，
+    // 不把命令字面量发给模型；支持 `/compact 关注点` 透传给记忆总结提示词。
+    const compactMatch = COMPACT_COMMAND_PATTERN.exec(text);
+    if (compactMatch && !hasAttachments) {
+      onInputChange('');
+      if (isGroup) {
+        Alert.alert(t('chat.summary.groupUnsupported.title'), t('chat.compact.groupUnsupported.body'));
+      } else {
+        summary.summarize({ session: activeSession, list: messages, manual: true, focus: compactMatch[1] || '' }).catch(() => {});
+      }
+      return;
+    }
     globalThis.__easychat2Submit = {
       calls: ((globalThis.__easychat2Submit && globalThis.__easychat2Submit.calls) || 0) + 1,
       text,
@@ -334,52 +396,39 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
 
   // 「更多」菜单的全部条目与可用态集中在这里：一处就能看清这一屏提供了什么。
   const moreMenuProps = {
-    open: !!moreAnchor,
-    anchor: moreAnchor,
-    onClose: () => setMoreAnchor(null),
-    onToggleSearch: () => (search.open ? search.closeSearch() : search.openSearch()),
-    searchOpen: search.open,
-    // 「总结」先打开面板：既能就地改设置，也能在这直接开始一次总结。
-    onSummarize: () => openInfo('summary', () => openOverlay('summary')),
-    summarizing: summary.summarizing,
-    canSummarize: !!ready && !isSending,
-    onOpenStats: () => openInfo('stats', () => openOverlay('stats')),
-    onOpenVoiceSettings: () => openInfo('voice', () => openOverlay('voiceSettings')),
-    // 公告：与设置→关于→免责条款是同一份内容（宿主传 onOpenNotice 进来）。
-    onOpenNotice: typeof onOpenNotice === 'function' ? onOpenNotice : null,
-    onOpenExport: () => openInfo('export', () => openOverlay('export')),
-    canExport: messages.length > 0,
-    onReselectGreeting: () => greeting.open('reselect'),
-    canReselectGreeting: !!activeSessionId && !isSending,
-    onOpenFullScreen: () => openOverlay('fullScreen'),
-    canFullScreen: !!ready && !isGroup && !!chat.greetingReady,
-    onOpenScrubber: () => openOverlay('scrubber'),
-    canScrubber: scrubber.scrubberMessages.length > 0,
-    onOpenSelection: selection.start,
-    canSelect: !!ready && messages.length > 0,
-    onOpenSwitcher: () => openOverlay('switcher'),
-    onOpenConversationCard: () => openOverlay('conversationCard'),
-    canConversationCard: !!ready && messages.length > 0,
-    // 编辑角色/群聊（手机 chat.menu 的 roleModel 分组）：群里开群设置，单聊跳编辑页。
-    onEditRole: isGroup
-      ? () => setGroupSettingsOpen(true)
-      : (typeof onEditCharacter === 'function' ? onEditCharacter : null),
-    onOpenModel: () => openInfo('model', modelThinking.openModelPanel),
-    onOpenThinking: () => openInfo('thinking', modelThinking.openThinkingPanel),
-    canSwitchModel: !!ready && !isSending,
-    autoBroadcast: chat.ttsSettings && chat.ttsSettings.autoBroadcast === true,
-    // 共享 toggleBroadcast 自取反无参：先比对当前值，否则「看着受控实则不控」。
-    onToggleAutoBroadcast: value => {
-      const current = chat.ttsSettings && chat.ttsSettings.autoBroadcast === true;
-      if (!!value === current) return;
-      chat.toggleBroadcast().catch(() => {
-        Alert.alert(t('chat.tts.saveFailed.title'), t('chat.tts.saveFailed.body'));
-      });
+    ...buildChatMoreMenuProps({
+      moreAnchor,
+      setMoreAnchor,
+      t,
+      search,
+      summary,
+      ready,
+      isSending,
+      openInfo,
+      openOverlay,
+      onOpenNotice,
+      messages,
+      greeting,
+      activeSessionId,
+      isGroup,
+      chat,
+      scrubber,
+      selection,
+      onEditCharacter,
+      setGroupSettingsOpen,
+      modelThinking,
+      palette,
+      fonts,
+    }),
+    // 从菜单打开「生成角色卡」时总是用整段会话（选中态入口才限定消息）。
+    onOpenConversationCard: () => {
+      setCardMessages(null);
+      openOverlay('conversationCard');
     },
-    isGroup,
-    palette,
-    fonts,
   };
+
+  // 富 HTML 卡片里的命令按钮（手机 onSlashCommand 同口径）：先确认再直接发送。
+  const handleCardCommand = command => runCardCommand({ command, chat, t });
 
   return (
     <div style={{ flex: 1, display: 'flex', minHeight: 0, minWidth: 0 }}>
@@ -414,35 +463,13 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
       ) : null}
       {/* 后台生成提示：列出**非当前会话**正在跑的运行（当前会话由输入区的停止键体现）。
           数据源是应用级登记表 sessionRuns——切走会话不会中止运行，回复会写回它自己的会话。 */}
-      <RunningNoticeBar
+      <DesktopRunningNotice
+        chat={chat}
         activeSessionId={activeSessionId}
-        sessionLabelOf={run => {
-          const session = (chat.sessionsRef.current || []).find(item => item.id === run.sessionId);
-          if (session && session.type === 'group') {
-            return groupDisplayName(
-              session,
-              (session.members || [])
-                .map(id => (chat.characters || []).find(item => item.id === id))
-                .filter(Boolean)
-                .map(item => String(item.name || '').trim())
-                .filter(Boolean),
-              t('common.groupChat'),
-              t('character.library.group.nameJoin')
-            );
-          }
-          const owner = (chat.characters || []).find(item => item.id === String((session && session.characterId) || run.characterId || ''));
-          return String((owner && owner.name) || (session && session.name) || '');
-        }}
-        onOpen={sessionId => {
-          // 切到正在跑的那段会话：先切角色再切会话（与会话列表的打开逻辑同一顺序）。
-          const session = (chat.sessionsRef.current || []).find(item => item.id === sessionId);
-          if (session && session.type !== 'group' && session.characterId && session.characterId !== characterId) {
-            chat.switchCharacter(session.characterId).catch(() => {});
-          }
-          chat.switchSession(sessionId);
-        }}
+        characterId={characterId}
         palette={palette}
         fonts={fonts}
+        t={t}
       />
       <ChatSearchBar
         open={search.open}
@@ -482,6 +509,10 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
           fonts={fonts}
           tokens={tokens}
           bubbleStyle={chat.chatOptions && chat.chatOptions.bubbleStyle}
+          fullWidth={chat.chatOptions && chat.chatOptions.fullWidth === true}
+          richHtml={!(chat.chatOptions && chat.chatOptions.richHtml === false)}
+          thinkingDisplay={chat.thinkingDisplay || 'fold'}
+          onQuoteClick={quoted => handleQuoteClick({ quoted, messagesRef: chat.messagesRef, reveal: messageReveal.reveal, t })}
           selecting={selection.selecting}
           selectedIds={selection.selectedIds}
           onToggleSelect={selection.toggle}
@@ -491,7 +522,7 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
           memberNames={memberNames}
           groupName={groupName}
           onRegenerate={regenerateMessage}
-          onCommand={command => onInputChange(command)}
+          onCommand={handleCardCommand}
           onMenu={(target, anchor) => setMenu({ message: target, anchor })}
           // 图片预览里的「另存为」与消息菜单同一个动作。
           onSaveImage={saveImageAs}
@@ -510,6 +541,11 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
       </div>
       {dragOver ? <DropHint palette={palette} fonts={fonts} label={t('chat.attach.dropHint')} /> : null}
       <ModelFallbackNotice notice={modelFallbackNotice} palette={palette} fonts={fonts} />
+      {chat.steeringNote ? (
+        <div style={{ padding: '4px 16px', fontSize: fonts.scaled(11), color: palette.textMuted }}>
+          {chat.steeringNote}
+        </div>
+      ) : null}
       <AttachmentChips
         attachments={attach.attachments}
         palette={palette}
@@ -533,6 +569,8 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
           disabled={isSending || !ready}
           onSend={stickersApi.sendSticker}
           onImport={stickersApi.importSticker}
+          onRemove={stickersApi.removeSticker}
+          onMove={stickersApi.moveSticker}
           onClose={() => stickersApi.setPanelOpen(false)}
         />
       ) : null}
@@ -543,6 +581,7 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
         chat={chat}
         attach={attach}
         stickersApi={stickersApi}
+        voice={voiceApi}
         isSending={isSending}
         ready={ready}
         composerDisabled={composerDisabled}
@@ -592,58 +631,33 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
         isSending={isSending}
         palette={palette}
         fonts={fonts}
+        onForgeCard={() => {
+          const selected = (Array.isArray(messages) ? messages : [])
+            .filter(item => item && item.id && selection.selectedIds.includes(String(item.id)));
+          if (selected.length === 0 || isSending) return;
+          setCardMessages(selected);
+          selection.cancel();
+          openOverlay('conversationCard');
+        }}
       />
-      <ModelPanel
-        open={modelThinking.modelOpen}
-        onClose={() => modelThinking.setModelOpen(false)}
-        apiConfigs={modelThinking.apiConfigs}
-        modelSourceId={modelThinking.modelSourceId}
-        setModelSourceId={modelThinking.setModelSourceId}
-        onSelectModel={modelThinking.applyModelSelection}
-        busy={modelThinking.busy || isSending}
+      <ChatModelDialogs
+        modelThinking={modelThinking}
+        isSending={isSending}
+        overlays={overlays}
+        closeOverlay={closeOverlay}
+        compact={compact}
         palette={palette}
         fonts={fonts}
       />
-      <ThinkingPanel
-        open={modelThinking.thinkingOpen}
-        onClose={() => modelThinking.setThinkingOpen(false)}
-        supported={modelThinking.thinkingSupported}
-        thinking={modelThinking.thinking}
-        levels={modelThinking.thinkingLevels}
-        displays={modelThinking.thinkingDisplays}
-        onApply={modelThinking.applyThinking}
-        palette={palette}
-        fonts={fonts}
-      />
-      <CompactFocusDialog
-        open={overlays.compactFocus}
-        busy={compact.compactBusy}
-        onCancel={() => closeOverlay('compactFocus')}
-        onConfirm={focus => { closeOverlay('compactFocus'); compact.compact({ focus }); }}
-        palette={palette}
-        fonts={fonts}
-      />
-      <SwitcherPanel
+      <ChatSwitcherDialog
         open={overlays.switcher}
         onClose={() => closeOverlay('switcher')}
-        characters={chat.characters}
-        activeId={characterId}
-        onSwitchCharacter={id => chat.switchCharacter(id)}
-        groupSessions={chat.groupSessions}
+        chat={chat}
+        characterId={characterId}
         activeSessionId={activeSessionId}
-        onSwitchGroup={id => { chat.switchSession(id); }}
-        groupNameOf={session => groupDisplayName(
-          session,
-          (session.members || [])
-            .map(id => (chat.characters || []).find(item => item.id === id))
-            .filter(Boolean)
-            .map(item => String(item.name || '').trim())
-            .filter(Boolean),
-          t('common.groupChat'),
-          t('character.library.group.nameJoin')
-        )}
         palette={palette}
         fonts={fonts}
+        t={t}
       />
       <MemorySummaryPanel
         open={overlays.summary}
@@ -659,7 +673,7 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
         onClose={() => closeOverlay('conversationCard')}
       >
         <ConversationCardPanel
-          messages={messages}
+          messages={cardMessages || messages}
           characterName={chat.characterName}
           userName={String((chat.userNameRef && chat.userNameRef.current) || '')}
           palette={palette}
@@ -706,6 +720,20 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
         onCancel={greeting.cancel}
         onConfirm={greeting.confirm}
       />
+      <ChatSettingsPanel
+        open={overlays.chatSettings}
+        onClose={() => closeOverlay('chatSettings')}
+        chat={chat}
+        compact={compact}
+        usage={usage}
+        isGroup={isGroup}
+        onOpenSystemSettings={onOpenSystemSettings}
+        onEditRole={isGroup
+          ? () => setGroupSettingsOpen(true)
+          : (typeof onEditCharacter === 'function' ? onEditCharacter : null)}
+        palette={palette}
+        fonts={fonts}
+      />
       <ChatMoreMenu {...moreMenuProps} />
       <ChatInfoPanels
         overlays={overlays} onCloseOverlay={closeOverlay}
@@ -738,6 +766,10 @@ export default function ChatPane({ palette, fonts, tokens, onEditCharacter = nul
           onSaveAsSticker={image => {
             if (!image || !image.uri) return;
             stickersApi.prepareFromUri({ uri: image.uri, mime: image.mime, name: 'sticker' }).catch(() => {});
+          }}
+          // 手动生成配图：与手机一致，不受「自动配图」开关限制（助手消息菜单）。
+          onGenerateImage={message => {
+            chat.generateInlineImage(message.id, message.text).catch(() => {});
           }}
           canRegenerate={!isSending}
         />

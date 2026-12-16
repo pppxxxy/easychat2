@@ -14,7 +14,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import {
   AUTO_BACKUP_INTERVAL_PRESET_HOURS,
+  DAY_MS,
   HOUR_MS,
+  clampAutoBackupInterval,
   isAutoBackupDue,
   normalizeAutoBackupSettings,
 } from '../../../src/backup/autoBackupPolicy.js';
@@ -24,7 +26,7 @@ import { documentDirectory } from '../platform/fileSystem.js';
 import { Alert } from '../platform/alert.js';
 import { getBridge } from '../platform/bridge.js';
 import { createDesktopAutoBackupDeps } from './desktopAutoBackupDeps.js';
-import { Button, Card, Row, Toggle } from './ui.jsx';
+import { Button, Card, Row, TextInput, Toggle } from './ui.jsx';
 
 const POLL_MS = 15 * 60 * 1000;
 
@@ -51,6 +53,7 @@ export default function AutoBackupCard({ palette, fonts, appVersion = '' }) {
   const { t } = useTranslation();
   const [settings, setSettings] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [daysDraft, setDaysDraft] = useState('1');
   const settingsRef = useRef(null);
   settingsRef.current = settings;
   const busyRef = useRef(false);
@@ -58,7 +61,11 @@ export default function AutoBackupCard({ palette, fonts, appVersion = '' }) {
   useEffect(() => {
     let cancelled = false;
     getAutoBackupSettings()
-      .then(value => { if (!cancelled) setSettings(value); })
+      .then(value => {
+        if (cancelled) return;
+        setSettings(value);
+        setDaysDraft(String(Math.max(1, Math.round(Number(value && value.intervalMs || DAY_MS) / DAY_MS))));
+      })
       .catch(() => {});
     return () => { cancelled = true; };
   }, []);
@@ -124,12 +131,25 @@ export default function AutoBackupCard({ palette, fonts, appVersion = '' }) {
     try {
       const saved = await patchAutoBackupSettings(value);
       setSettings(saved);
+      if (saved && Number.isFinite(Number(saved.intervalMs))) {
+        setDaysDraft(String(Math.max(1, Math.round(Number(saved.intervalMs) / DAY_MS))));
+      }
     } catch (error) {
       Alert.alert(t('settings.autoBackup.run.fail.title'), t('settings.autoBackup.run.fail.body'));
     }
   };
 
   const normalized = normalizeAutoBackupSettings(settings);
+  const isPreset = AUTO_BACKUP_INTERVAL_PRESET_HOURS
+    .some(hours => Math.round(normalized.intervalMs / HOUR_MS) === hours);
+  const isCustom = !isPreset;
+
+  const commitDays = () => {
+    const days = Math.floor(Number(daysDraft));
+    const normalizedDays = Number.isFinite(days) && days >= 1 ? days : Math.max(1, Math.round(normalized.intervalMs / DAY_MS));
+    setDaysDraft(String(normalizedDays));
+    patch({ intervalMs: clampAutoBackupInterval(normalizedDays * DAY_MS) });
+  };
 
   return (
     <Card title={t('settings.autoBackup.title')} hint={t('settings.autoBackup.enableHint')} palette={palette} fonts={fonts}>
@@ -177,7 +197,35 @@ export default function AutoBackupCard({ palette, fonts, appVersion = '' }) {
                 />
               );
             })}
+            <Button
+              label={t('settings.autoBackup.interval.custom')}
+              onClick={() => { if (!isCustom) patch({ intervalMs: 2 * DAY_MS }); }}
+              palette={palette}
+              fonts={fonts}
+              primary={isCustom}
+            />
           </Row>
+          {isCustom ? (
+            <Row>
+              <div style={{ width: 90 }}>
+                <TextInput
+                  value={daysDraft}
+                  onChange={value => setDaysDraft(String(value || '').replace(/[^0-9]/g, ''))}
+                  palette={palette}
+                  fonts={fonts}
+                />
+              </div>
+              <span style={{ fontSize: fonts.scaled(11), color: palette.textMuted }}>
+                {t('settings.autoBackup.interval.customUnit')}
+              </span>
+              <Button
+                label={t('common.save')}
+                onClick={commitDays}
+                palette={palette}
+                fonts={fonts}
+              />
+            </Row>
+          ) : null}
 
           <div style={{ fontSize: fonts.scaled(11), color: palette.textFaint }}>
             {t('settings.autoBackup.folder')}: {t('settings.autoBackup.folder.app')}

@@ -56,6 +56,29 @@ export default function GroupSettingsPanel({
     }
   };
 
+  // 清空已选头像/背景（手机 GroupEditForm.clearImage 同口径）。
+  const clearImage = async field => {
+    try {
+      const patch = field === 'avatar' ? { avatarUri: '' } : { bgUri: '' };
+      const saved = await updateSessionInfo(session.id, patch);
+      if (saved && typeof onSaved === 'function') onSaved(saved);
+    } catch (error) {
+      Alert.alert(t('app.save.failed.title'), t('app.save.failed.body'));
+    }
+  };
+
+  // 用成员的现有头像作群头像/背景（手机 renderMemberPicks 同口径）。
+  const applyMemberAvatar = async (field, character) => {
+    if (!character || !character.avatarUri) return;
+    try {
+      const patch = field === 'avatar' ? { avatarUri: character.avatarUri } : { bgUri: character.avatarUri };
+      const saved = await updateSessionInfo(session.id, patch);
+      if (saved && typeof onSaved === 'function') onSaved(saved);
+    } catch (error) {
+      Alert.alert(t('app.save.failed.title'), t('app.save.failed.body'));
+    }
+  };
+
   // 发言方式（合议 / 轮流）：改了就落盘并让宿主刷新——它会改变发送链路的分支
   // （useChatSend 里 `groupMode !== 'turn'` 决定走合议还是轮流）。
   const changeMode = async mode => {
@@ -179,8 +202,37 @@ export default function GroupSettingsPanel({
             </div>
           )}
           <Button label={t('character.library.group.avatarLabel')} onClick={() => pickImage('avatar')} palette={palette} fonts={fonts} />
+          {session.avatarUri ? (
+            <Button label={t('group.clear')} onClick={() => { clearImage('avatar').catch(() => {}); }} palette={palette} fonts={fonts} />
+          ) : null}
           <Button label={t('character.library.group.bgLabel')} onClick={() => pickImage('bg')} palette={palette} fonts={fonts} />
+          {session.bgUri ? (
+            <Button label={t('group.clear')} onClick={() => { clearImage('bg').catch(() => {}); }} palette={palette} fonts={fonts} />
+          ) : null}
         </Row>
+        {(() => {
+          const withAvatar = (Array.isArray(members) ? members : []).filter(item => item && item.avatarUri);
+          if (withAvatar.length === 0) return null;
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint }}>
+                {t('group.orMemberAvatar')}
+              </div>
+              <Row>
+                {(Array.isArray(members) ? members : []).map(item => (
+                  <Button
+                    key={item.id}
+                    label={String(item.name || t('common.unnamedCharacter'))}
+                    onClick={() => { applyMemberAvatar('avatar', item).catch(() => {}); }}
+                    palette={palette}
+                    fonts={fonts}
+                    disabled={!item.avatarUri}
+                  />
+                ))}
+              </Row>
+            </div>
+          );
+        })()}
 
         {/* 发言方式：两个模式在共享层是真实分支，不是展示开关。 */}
         <Field

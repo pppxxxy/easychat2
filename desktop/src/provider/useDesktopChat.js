@@ -15,13 +15,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../../src/context/AppContext.js';
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import { buildAssistantReplyParts } from '../../../src/chat/assistantReply.js';
+import { ASSISTANT_ID } from '../../../src/chat/chatConstants.js';
+import { runImageDownloads } from '../../../src/chat/imageDownloadRunner.js';
+import { downloadImageWithSources } from '../../../src/chat/imageDownloadPolicy.js';
 import { getInput, setInput, useInput } from '../../../src/chat/inputStore.js';
 import useChatSend from '../../../src/chat/useChatSend.js';
 import useChatTts from '../../../src/chat/useChatTts.js';
 import useDesktopInlineImage from '../chat/useDesktopInlineImage.js';
 import useSessionGuard from '../../../src/chat/useSessionGuard.js';
 import useSessionMessages from '../../../src/chat/useSessionMessages.js';
-import { getChatOptions } from '../../../src/storage/settings.js';
+import { getChatOptions, getThinkingSettings } from '../../../src/storage/settings.js';
 import { resolveGroupMembers } from '../group/groupModel.js';
 
 const DEFAULT_CHAT_OPTIONS = {
@@ -46,6 +49,7 @@ export default function useDesktopChat() {
     refreshSessions,
     switchSession: switchSessionFn,
     switchCharacter,
+    messageRefreshTick,
   } = useApp();
 
   const characterId = character.id || '';
@@ -101,7 +105,13 @@ export default function useDesktopChat() {
 
   // ---- 其余桌面不支持的特性：保持稳定引用，避免 hook 依赖抖动 ----
   const memberProfilesRef = useRef({ sessionId: '', profiles: {} });
+  // 表情包列表由 ChatPane 的 useDesktopStickers 加载后经 setStickers 写进来：
+  // 助手回复里的 [[表情包:名称]] 指令与提示词注入都读这里（此前恒为空数组，
+  // 桌面角色永远发不出表情包，指令还会原样漏进正文）。
   const stickersRef = useRef([]);
+  const setStickers = useCallback(list => {
+    stickersRef.current = Array.isArray(list) ? list : [];
+  }, []);
   const attachmentsRef = useRef([]);
   const [attachments, setAttachments] = useState([]);
   const [quoteTarget, setQuoteTarget] = useState(null);
@@ -139,6 +149,13 @@ export default function useDesktopChat() {
   useEffect(() => {
     getChatOptions().then(setChatOptions).catch(() => {});
   }, []);
+  // 思考展示设置（off / fold / open）与气泡样式同源：设置页改完回到聊天页即生效。
+  const [thinkingDisplay, setThinkingDisplay] = useState('fold');
+  useEffect(() => {
+    getThinkingSettings()
+      .then(value => setThinkingDisplay(value && value.display ? value.display : 'fold'))
+      .catch(() => {});
+  }, []);
 
   // ---- 会话切换复位（桌面只有引用需要清）----
   const resetSessionUi = useCallback(() => {
@@ -174,21 +191,28 @@ export default function useDesktopChat() {
       await autoSummarizeRef.current(list);
     }
   }, []);
-  // 语音播报：系统引擎走 platform/speech.js（Web Speech API）。
-  // 非系统引擎（在线 TTS）需要 expo-audio 播放，桌面没有 → 那条路径会按
-  // 「audioPlaybackUnsupported」报错，界面如实提示（不静默）。
+  // 语音播报：系统引擎走 platform/speech.js（Web Speech API）；云 TTS 走
+  // platform/audio.js（HTMLAudioElement 真播放，见该文件头注释）。
   const tts = useChatTts({ characterId });
   const autoBroadcastMessage = tts.autoBroadcastMessage;
-  // 角色语音形态（需非系统引擎 + 配置），桌面的系统引擎不产文件，保持 no-op。
-  const synthesizeVoiceForReply = useCallback(() => {}, []);
   const syncProtectedAttachmentUris = useCallback(() => {}, []);
-  const buildAssistantReply = useCallback((replyText) => {
+  const runImageDownloadsRef = useRef(null);
+  const buildAssistantReply = useCallback((replyText, sessionId) => {
+    const opts = chatOptionsRef.current || {};
     const result = buildAssistantReplyParts({
       replyText,
       stickers: stickersRef.current,
-      downloadEnabled: false,
-      sticker: { enabled: false },
+      downloadEnabled: opts.downloadImage === true,
+      sticker: {
+        enabled: opts.stickerEnabled === true,
+        chance: opts.stickerChance,
+        position: opts.stickerPosition,
+      },
     });
+    // 与手机 ChatScreen 同口径：<download_image:URL> 指令剥离后异步下载，作为独立图片消息追加。
+    if (result.imageDownloads.length) {
+      runImageDownloadsRef.current?.(result.imageDownloads, sessionId);
+    }
     return result.parts;
   }, []);
 
@@ -207,7 +231,7 @@ export default function useDesktopChat() {
     activeSessionId,
     loaded,
     sessionOwnerMissing,
-    messageRefreshTick: 0,
+    messageRefreshTick: messageRefreshTick || 0,
     characterId,
     character,
     activeSessionIdRef,
@@ -231,6 +255,41 @@ export default function useDesktopChat() {
     resetSessionUi,
     onProfileLoaded,
   });
+
+  // 图片下载执行（与手机 ChatScreen.runImageDownloadsForSession 同口径）：
+  // 逐张下载并作为独立图片消息追加；切走会话即停手（isCurrentSession）。
+  const runImageDownloadsForSession = useCallback((urls, sessionId) => {
+    const target = String(sessionId || '');
+    return runImageDownloads({
+      urls,
+      isCurrentSession: () => !!target && activeSessionIdRef.current === target,
+      download: url => downloadImageWithSources(url, { t }),
+      appendMessage: message => setMessages(current => [...current, message]),
+      failedText: url => t('chat.downloadImage.failed', { url: String(url || '').slice(0, 80) }),
+    });
+  }, [t]);
+  useEffect(() => {
+    runImageDownloadsRef.current = runImageDownloadsForSession;
+  }, [runImageDownloadsForSession]);
+
+  // 角色语音形态（voice-text / voice）：与手机 ChatScreen.synthesizeVoiceForReply 同口径。
+  // 非系统 TTS 才能产文件（共享 useChatTts.synthesizeVoice 写 voice/ 并登记保护）；
+  // 系统引擎或合成失败时返回 null，静默回落纯文字（共享层既有契约，不弹窗打断）。
+  const synthesizeVoiceForReply = useCallback((replyParts, replyText) => {
+    const displayMode = character.voiceDisplay;
+    if (displayMode !== 'voice-text' && displayMode !== 'voice') return;
+    if (isGroupRef.current) return;
+    const target = (replyParts || []).find(item => item.role === ASSISTANT_ID && !item.kind);
+    if (!target || !target.id) return;
+    Promise.resolve(tts.synthesizeVoice(target.id, replyText)).then(audio => {
+      if (!audio) return;
+      setMessages(current => current.map(item => (
+        item.id === target.id && !item.audio
+          ? { ...item, audio, voiceMode: displayMode }
+          : item
+      )));
+    }).catch(() => {});
+  }, [character.voiceDisplay, setMessages, tts.synthesizeVoice]);
 
   // ---- 自动配图（共享层判定 + 桌面落盘）----
   // setInlineImage 只按 id 打补丁：生成是异步的，期间用户可能已切走会话，
@@ -353,10 +412,12 @@ export default function useDesktopChat() {
     activeSessionId,
     activeSession,
     isGroup,
+    sessionOwnerMissing,
     refreshSessions,
     groupCharacters,
     groupMissingIds,
     chatOptions,
+    thinkingDisplay,
     characterName: String((character && character.name) || ''),
     input,
     onInputChange,
@@ -389,5 +450,6 @@ export default function useDesktopChat() {
     setQuoteTarget,
     errorRawRef,
     getInput,
+    setStickers,
   };
 }

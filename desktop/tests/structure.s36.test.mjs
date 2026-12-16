@@ -193,9 +193,9 @@ test('云端 TTS 播放器：用 HTMLAudioElement 实现共享层要的最小契
   // 判据看**代码**而不是注释——本文件上方注释里为了解释历史会引用那句旧文案。
   assert.ok(!/throw new Error\('voice playback is not available/.test(audio),
     '不应再 throw 播放不可用');
-  // 录音仍不可用，必须如实（capabilities.voiceRecording 为 false）。
+  // 录音已可用（MediaRecorder），能力位必须如实为 true。
   const caps = read('src', 'platform', 'capabilities.js');
-  assert.ok(/voiceRecording: false/.test(caps), '录音仍是能力缺失');
+  assert.ok(/voiceRecording: true/.test(caps), '录音已实现，能力位应为 true');
   assert.ok(/voicePlayback: true/.test(caps), '播报应标为可用');
 });
 

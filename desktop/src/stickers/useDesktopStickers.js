@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { validateImageSize } from '../../../src/chat/attachments.js';
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
-import { getStickers, saveSticker } from '../../../src/storage/stickers.js';
+import { deleteStickers, getStickers, reorderStickers, saveSticker } from '../../../src/storage/stickers.js';
 import { markMediaWrite } from '../../../src/storage/mediaProtection.js';
 import { Alert } from '../platform/alert.js';
 import { getBridge } from '../platform/bridge.js';
@@ -163,6 +163,33 @@ export default function useDesktopStickers({
 
   const togglePanel = useCallback(() => setPanelOpen(value => !value), []);
 
+  // 编辑模式：删除（含图片文件清理）与重排（与手机 StickerPanelModal 同一存储 API）。
+  const removeSticker = useCallback(async sticker => {
+    if (!sticker || !sticker.id) return;
+    try {
+      const result = await deleteStickers([sticker.id]);
+      setStickers(Array.isArray(result.remaining) ? result.remaining : []);
+      if (sticker.uri) getBridge().fs.delete(sticker.uri, true).catch(() => {});
+    } catch (error) {
+      Alert.alert(tRef.current('chat.sticker.saveFail.title'), String((error && error.message) || tRef.current('common.error.retryLater')));
+    }
+  }, []);
+
+  const moveSticker = useCallback(async (sticker, delta) => {
+    if (!sticker || !sticker.id) return;
+    setStickers(current => {
+      const list = Array.isArray(current) ? current.slice() : [];
+      const index = list.findIndex(item => item.id === sticker.id);
+      if (index < 0) return list;
+      const target = Math.max(0, Math.min(list.length - 1, index + delta));
+      if (target === index) return list;
+      const [item] = list.splice(index, 1);
+      list.splice(target, 0, item);
+      reorderStickers(list.map(entry => entry.id)).catch(() => {});
+      return list;
+    });
+  }, []);
+
   return {
     stickers,
     panelOpen,
@@ -176,6 +203,8 @@ export default function useDesktopStickers({
     cancelPending,
     confirmSave,
     sendSticker,
+    removeSticker,
+    moveSticker,
     busy,
   };
 }

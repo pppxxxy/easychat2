@@ -113,9 +113,11 @@ export default function GamesScreen({ palette, fonts }) {
           key={activeGame.id}
           title={t(activeGame.nameKey)}
           srcDoc={activeGame.html}
-          // 不给 allow-same-origin：游戏页无法读父页面存储与 bridge；
-          // 但需要 allow-scripts（游戏逻辑本身）与 allow-pointer-lock（FPS 类）。
-          sandbox="allow-scripts allow-pointer-lock allow-forms"
+          // 游戏页需要 localStorage 存最高分（贪吃蛇大作战等）：缺 allow-same-origin 时
+          // 访问 localStorage 直接抛 SecurityError，最高分每局清零。这些 HTML 是仓库内
+          // 打包的自有游戏（非用户内容/非远程页面），同源范围仅限本 iframe 的文档。
+          // 仍不给 allow-top-navigation / allow-popups，不能把顶层页面导航走。
+          sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms"
           style={{ flex: 1, width: '100%', border: 'none', background: '#000' }}
         />
       </div>

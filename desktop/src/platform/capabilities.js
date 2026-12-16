@@ -4,12 +4,11 @@
 // typeof 模块函数、设置页开关）自然关闭 Android 专属路径。
 export const CAPABILITIES = Object.freeze({
   desktop: true,
-  // 录音：需要麦克风采集 + expo-audio 的 AudioRecorder（原生 AVFoundation/CoreAudio）。
-  // 桌面渲染层有 MediaRecorder，但它只产 webm/opus，且要自建权限提示与编码链路；
-  // 共享层 useChatRecorder 的契约是 expo-audio（recorder.uri + RecordingPresets），
-  // **没有**对应的桌面实现，所以录音仍不可用——这是能力缺失，不是「不可移植」。
-  voiceRecording: false,
-  // 语音播报用 Web Speech API（Chromium 自带），已可用；录音仍不可用（见 voiceRecording）。
+  // 录音：桌面用 Chromium MediaRecorder（webm/opus）+ getUserMedia，由
+  // chat/useDesktopVoiceSend 实现与手机同口径的「录音 → 转写 → 语音消息」链路
+  // （Electron 主进程已放行 media 权限；media 协议支持 webm/opus 播放）。
+  voiceRecording: true,
+  // 语音播报用 Web Speech API（Chromium 自带）；云 TTS 走 HTMLAudioElement。
   voicePlayback: true,
   // 语音转写（ASR）：共享层 src/transcription.js 是**纯 HTTP**（POST /v1/audio/transcriptions），
   // 不依赖任何原生能力。桌面的唯一障碍是渲染层 fetch 装不下 RN 形态的文件项，

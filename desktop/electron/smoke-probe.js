@@ -170,12 +170,21 @@
           cardBackground = '';
         }
         frameHeight = Math.round(frame.getBoundingClientRect().height);
+        const messagesBefore = Number((window.__easychat2Chat || {}).messages) || 0;
         const button = doc.getElementById('smoke-button');
         if (button) button.click();
+        // 卡片命令现在与手机同口径：先确认，点「发送」后直接发送（不再回填输入框）。
+        // 必须限定在弹框内：聊天页输入区的发送按钮也叫「发送」。
+        const confirmSend = await waitFor(() => Array.from(document.querySelectorAll('[role="dialog"] button'))
+          .find(candidate => candidate.textContent === '发送' || candidate.textContent === 'Send'), 3000);
+        if (confirmSend) confirmSend.click();
         commandBridged = !!(await waitFor(() => {
-          const textarea = document.querySelector('textarea');
-          return textarea && textarea.value === '卡片命令';
-        }, 3000));
+          const state = window.__easychat2Chat || {};
+          return Number(state.messages) >= messagesBefore + 1
+            && (document.body.innerText || '').includes('卡片命令')
+            ? true
+            : null;
+        }, 8000));
         // 高度是 rAF + 延迟采样更新的：等一瞬间再量，否则拿到的是初始占位高度。
         await new Promise(resolve => setTimeout(resolve, 900));
         frameHeight = Math.round(frame.getBoundingClientRect().height);
@@ -542,7 +551,7 @@
         if (!plus) throw new Error('plus button not found');
         plus.click();
         const confirm = await waitFor(() => Array.from(document.querySelectorAll('button'))
-          .find(button => button.textContent === '新建' || button.textContent === 'New'), 6000);
+          .find(button => button.textContent === '新建' || button.textContent === 'Create' || button.textContent === 'New'), 6000);
         if (!confirm) throw new Error('confirm button not found');
         confirm.click();
         // 开场白选择器必须出现 —— 出现了才说明「+」没绕过开场白直接建会话。

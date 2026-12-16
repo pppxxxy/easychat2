@@ -545,6 +545,7 @@ export const settings = {
   'settings.capability.profileHint': 'Detected {family} family: using {window} as the context window estimate unless you declare one below.',
   'settings.capability.thinking': 'Supports Thinking (reasoning models)',
   'settings.capability.thinkingField': 'Thinking Parameter Field',
+  'settings.capability.thinkingFormat': 'Thinking value format',
   'settings.capability.vision': 'Supports Vision (multimodal models)',
   'settings.capability.video': 'Supports Video (chat video attachments / overlay frame watching)',
   'settings.capability.audio': 'Supports Speech Recognition (audio fallback)',

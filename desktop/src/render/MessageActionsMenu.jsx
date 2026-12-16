@@ -24,6 +24,7 @@ export default function MessageActionsMenu({
   onBroadcast,
   onSaveAsSticker = null,
   onSaveImage = null,
+  onGenerateImage = null,
   canRegenerate,
 }) {
   const { t } = useTranslation();
@@ -101,6 +102,13 @@ export default function MessageActionsMenu({
             await setStringAsync(maskSecrets(raw));
           } catch (error) {}
         },
+      });
+    }
+    if (!isUser && onGenerateImage) {
+      items.push({
+        key: 'generate-image',
+        label: t('chat.bubble.generateImage'),
+        onPress: () => onGenerateImage(message.id, message.text),
       });
     }
     if (onQuote) items.push({ key: 'quote', label: t('chat.bubble.quote'), onPress: () => onQuote(message) });

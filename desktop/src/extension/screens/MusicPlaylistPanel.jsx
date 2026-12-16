@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 
 import { useTranslation } from '../../../../src/i18n/I18nContext.js';
 import useMusicPlaylists from '../../../../src/music/useMusicPlaylists.js';
-import { Button, Card, Field, Row, Select, TextInput } from '../../settings/ui.jsx';
+import { Button, Card, Field, Row, Select, TextInput, Toggle } from '../../settings/ui.jsx';
 
 export default function MusicPlaylistPanel({ items, palette, fonts, onFilteredChange }) {
   const { t } = useTranslation();
@@ -39,17 +39,16 @@ export default function MusicPlaylistPanel({ items, palette, fonts, onFilteredCh
   const submitName = async () => {
     const name = String(nameDraft || '').trim();
     if (!name) return;
-    // 共享 hook 的确认逻辑读的是 playlistPrompt.draft。桌面没有弹层，所以这里
-    // 只把「模式 + 草稿」设好再叫它确认——重名/空名判定与持久化全在 hook 里。
-    playlists.setPlaylistPrompt({
-      visible: true,
+    // 显式传参（不能设 state 后立刻调 confirmPlaylistName：同一渲染闭包读到的还是旧 prompt）。
+    const saved = await playlists.submitPlaylistName({
       mode: editingId ? 'rename' : 'create',
       playlistId: editingId ? String(editingId) : '',
       draft: name,
     });
-    await playlists.confirmPlaylistName();
-    setNameDraft('');
-    setEditingId('');
+    if (saved !== false) {
+      setNameDraft('');
+      setEditingId('');
+    }
   };
 
   const active = playlists.activePlaylist;
@@ -85,7 +84,7 @@ export default function MusicPlaylistPanel({ items, palette, fonts, onFilteredCh
               />
               <Button
                 label={t('music.playlists.delete')}
-                onClick={() => playlists.confirmDeletePlaylist(String(active.id))}
+                onClick={() => playlists.confirmDeletePlaylist(active)}
                 palette={palette}
                 fonts={fonts}
                 disabled={playlists.playlistSaving}
@@ -120,22 +119,22 @@ export default function MusicPlaylistPanel({ items, palette, fonts, onFilteredCh
       {/* 把歌加入当前歌单：只在选中某个歌单时出现（「全部」不是一个可写入的歌单）。 */}
       {active ? (
         <Field label={t('music.playlists.picker.title')} hint={t('music.playlists.picker.hint')} palette={palette} fonts={fonts}>
-          <Select
-            value={String(playlists.playlistPickerSongId || '')}
-            options={[
-              { value: '', label: t('music.playlists.picker.title') },
-              ...(Array.isArray(items) ? items : []).map(item => ({
-                value: String(item.id),
-                label: item.name || t('music.playlists.namePlaceholder'),
-              })),
-            ]}
-            onChange={value => {
-              playlists.setPlaylistPickerSongId(value);
-              if (value) playlists.toggleSongInPlaylist(String(active.id), String(value));
-            }}
-            palette={palette}
-            fonts={fonts}
-          />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {(Array.isArray(items) ? items : []).map(item => {
+              const songId = String(item.id || '');
+              const included = Array.isArray(active.songIds) && active.songIds.includes(songId);
+              return (
+                <Toggle
+                  key={songId}
+                  checked={included}
+                  onChange={value => playlists.toggleSongInPlaylist(active, value === true, songId)}
+                  label={item.name || t('music.playlists.namePlaceholder')}
+                  palette={palette}
+                  fonts={fonts}
+                />
+              );
+            })}
+          </div>
         </Field>
       ) : null}
     </Card>

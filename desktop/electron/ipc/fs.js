@@ -132,14 +132,34 @@ export function createFsService({ documentsRoot, cacheRoot, fetchImpl = globalTh
         if (!idempotent) throw error;
       }
     },
-    async download(url, to) {
+    // options.headers：共享层下载图片时带 User-Agent / Referer（防盗链站点必需）；
+    // 同时把响应头回传（共享层按 Content-Type 判图片类型）。只允许 http(s)，
+    // 避免 file:/自定义协议被当作「下载」读本地文件。
+    async download(url, to, options = {}) {
+      const parsed = new URL(String(url));
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error(`download rejected: unsupported protocol ${parsed.protocol}`);
+      }
       const target = resolve(to);
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      const response = await fetchImpl(String(url));
+      const headers = {};
+      const rawHeaders = options && typeof options === 'object' ? options.headers : null;
+      if (rawHeaders && typeof rawHeaders === 'object') {
+        for (const [name, value] of Object.entries(rawHeaders)) {
+          if (typeof value === 'string' && value) headers[String(name)] = value;
+        }
+      }
+      const response = await fetchImpl(String(url), {
+        headers: Object.keys(headers).length ? headers : undefined,
+      });
       if (!response.ok) throw new Error(`download failed: HTTP ${response.status}`);
       const buffer = Buffer.from(await response.arrayBuffer());
       fs.writeFileSync(target, buffer);
-      return { uri: toFileUrl(target), status: response.status };
+      const responseHeaders = {};
+      if (response.headers && typeof response.headers.forEach === 'function') {
+        response.headers.forEach((value, key) => { responseHeaders[key] = value; });
+      }
+      return { uri: toFileUrl(target), status: response.status, headers: responseHeaders };
     },
     async freeSpace() {
       // Node 22 没有跨平台 free-space API（statfs 仅部分平台）；返回 0 表示「未知」，
@@ -203,7 +223,7 @@ export function registerFsIpc(ipcMain, service) {
   handle('fs:copy', (from, to) => service.copy(from, to));
   handle('fs:move', (from, to) => service.move(from, to));
   handle('fs:delete', (uri, idempotent) => service.delete(uri, idempotent));
-  handle('fs:download', (url, to) => service.download(url, to));
+  handle('fs:download', (url, to, options) => service.download(url, to, options));
   handle('fs:freeSpace', () => service.freeSpace());
   handle('fs:openHandle', uri => service.sync.openHandle(uri));
   handle('fs:readBytes', (handleId, length) => service.sync.readBytes(handleId, length));

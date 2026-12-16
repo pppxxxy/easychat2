@@ -22,6 +22,7 @@ export default function ChatMoreMenu({
   canSummarize,
   onOpenStats,
   onOpenVoiceSettings,
+  onOpenSettings,
   onOpenNotice,
   onOpenExport,
   canExport,
@@ -136,6 +137,8 @@ export default function ChatMoreMenu({
     },
     // 语音设置：手机在「更多 → 语音」，把自动播报 / 全语音模式 / 转写入口放一处。
     { key: 'voice-settings', label: t('chat.voiceSettings.title'), onClick: onOpenVoiceSettings },
+    // 聊天设置：手机「更多 → 聊天设置」——手动压缩当前会话与上下文占用明细。
+    onOpenSettings ? { key: 'chat-settings', label: t('chat.settings.title'), onClick: onOpenSettings } : null,
     {
       key: 'stats',
       label: t('chat.menu.sessionStats'),

@@ -28,9 +28,9 @@ const TRANSCRIPTION = readFileSync(
   'utf8'
 );
 
-test('能力位：转写可用、录音不可用（两者结论不同，不能混成一句）', () => {
+test('能力位：转写与录音均已可用', () => {
   assert.match(CAPS, /voiceTranscription: true/, '转写能力位应为 true');
-  assert.match(CAPS, /voiceRecording: false/, '录音能力位应保持 false');
+  assert.match(CAPS, /voiceRecording: true/, '录音已由 MediaRecorder 实现，能力位应为 true');
 });
 
 test('转写确实是纯 HTTP（这是它能移植的前提，必须由共享层源码作证）', () => {

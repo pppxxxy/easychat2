@@ -29,6 +29,12 @@ export default function OverlayApp() {
   const [avatarSettings, setAvatarSettings] = useState({ mode: 'default', customUri: '' });
 
   const comments = useScreenWatchComments({ characters, defaultCharacterId: activeId });
+  // 共享 hook 的 characterId 只在挂载时取 defaultCharacterId：角色是异步读出来的，
+  // 必须在上面的加载完成后显式同步一次，否则生成永远报「没有选角色」。
+  const setHookCharacterId = comments.setCharacterId;
+  useEffect(() => {
+    if (activeId) setHookCharacterId(String(activeId));
+  }, [activeId, setHookCharacterId]);
 
   useEffect(() => {
     let alive = true;
@@ -60,8 +66,10 @@ export default function OverlayApp() {
         return;
       }
       const result = await comments.generate({ imageUri: shot.uri });
-      // generate 返回落库的评论对象（失败时抛错或返回 null，取决于共享层实现）。
-      const text = result && typeof result === 'object' ? String(result.text || '') : '';
+      // 共享 generate 成功返回评论文本（string）；失败返回 false 并写 lastErrorRef。
+      const text = typeof result === 'string'
+        ? result
+        : (result && typeof result === 'object' ? String(result.text || '') : '');
       if (text) setLatest(text);
       else if (comments.lastErrorRef && comments.lastErrorRef.current) {
         setFailed(String(comments.lastErrorRef.current));

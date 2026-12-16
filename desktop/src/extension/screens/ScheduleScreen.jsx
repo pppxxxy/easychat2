@@ -105,15 +105,15 @@ export default function ScheduleScreen({ palette, fonts }) {
   };
 
   const addHolidayKey = () => {
-    const next = addHoliday(draft, holidayDraft);
-    if (next === draft) {
-      // 纯函数在日期非法时原样返回：界面据此给出明确提示，而不是静默无事发生。
+    // 共享 addHoliday 返回 { ok, draft }（非法日期 ok:false 且 draft 原样）。
+    const result = addHoliday(draft, holidayDraft);
+    if (!result || result.ok !== true) {
       setHolidayInvalid(true);
       return;
     }
     setHolidayInvalid(false);
     setHolidayDraft('');
-    setDraft(next);
+    setDraft(result.draft);
     setNotice('');
   };
 
@@ -162,14 +162,6 @@ export default function ScheduleScreen({ palette, fonts }) {
         </div>
 
         <Row>
-          <Button
-            label={saving ? t('backup.progress.ratio') : t('schedule.save')}
-            onClick={save}
-            palette={palette}
-            fonts={fonts}
-            primary
-            disabled={saving || !roleId}
-          />
           <Button
             label={saving ? t('backup.progress.ratio') : t('schedule.save')}
             onClick={save}
@@ -306,9 +298,11 @@ export default function ScheduleScreen({ palette, fonts }) {
                 fonts={fonts}
               />
               <div style={smallInput}>
+                {/* point 事件用 at，range 事件用 start（共享 normalizeEvent 的字段口径）。 */}
                 <TextInput
-                  value={event.at || ''}
-                  onChange={value => apply(current => updateEvent(current, dayKind, index, { at: value }))}
+                  value={event.kind === 'range' ? (event.start || '') : (event.at || '')}
+                  onChange={value => apply(current => updateEvent(current, dayKind, index,
+                    event.kind === 'range' ? { start: value } : { at: value }))}
                   placeholder="15:00"
                   palette={palette}
                   fonts={fonts}

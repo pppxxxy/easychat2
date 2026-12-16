@@ -22,12 +22,12 @@ import {
   saveLocationSettings,
   upsertPlace,
 } from '../../../../src/storage/location.js';
-import { formatCoordinate, wgs84ToGcj02 } from '../../../../src/location/geo.js';
+import { formatCoordinate, resolveActivePlace, wgs84ToGcj02 } from '../../../../src/location/geo.js';
 import { buildRealMapHtml } from '../../../../src/worldMap/realMapHtml.js';
 import { Alert } from '../../platform/alert.js';
-import { Button, Card, Field, Row } from '../../settings/ui.jsx';
+import { Button, Card, Field, Row, Toggle } from '../../settings/ui.jsx';
 
-const EMPTY_PLACE = { name: '', latitude: '', longitude: '', share: false };
+const EMPTY_PLACE = { name: '', latitude: '', longitude: '' };
 
 export default function RealMapScreen({ palette, fonts }) {
   const { t } = useTranslation();
@@ -56,6 +56,8 @@ export default function RealMapScreen({ palette, fonts }) {
     [settings]
   );
   const selected = places.find(item => item.id === selectedId) || null;
+  // 标注跟着「当前选中的生效位置」（shared resolveActivePlace），不是编辑游标。
+  const activePlace = useMemo(() => resolveActivePlace(settings), [settings]);
 
   // 地图 HTML：瓦片地址与文案来自共享构建器（同一份模板，两端不可能画得不一样）。
   const html = useMemo(() => buildRealMapHtml({
@@ -70,13 +72,13 @@ export default function RealMapScreen({ palette, fonts }) {
     },
   }), [settings, t]);
 
-  // 把选中位置标到地图上：WGS-84 → GCJ-02（与手机同一个共享函数）。
+  // 把生效位置标到地图上：WGS-84 → GCJ-02（与手机同一个共享函数）。
   useEffect(() => {
     const frame = frameRef.current;
     const win = frame && frame.contentWindow;
     if (!win) return;
-    const lat = Number(selected && selected.latitude);
-    const lng = Number(selected && selected.longitude);
+    const lat = Number(activePlace && activePlace.latitude);
+    const lng = Number(activePlace && activePlace.longitude);
     if (Number.isFinite(lat) && Number.isFinite(lng)) {
       const gcj = wgs84ToGcj02(lat, lng);
       if (win.__setMarker) win.__setMarker(gcj.latitude, gcj.longitude);
@@ -84,7 +86,7 @@ export default function RealMapScreen({ palette, fonts }) {
       // 虚构地点不必填坐标：清掉标记而不是留在上一个位置。
       win.__clearMarker();
     }
-  }, [selected, html]);
+  }, [activePlace, html]);
 
   const persist = async next => {
     if (busy) return;
@@ -126,7 +128,6 @@ export default function RealMapScreen({ palette, fonts }) {
       name,
       latitude: lat ? latitude : null,
       longitude: lng ? longitude : null,
-      share: draft.share === true,
     });
     if (next === settings) {
       Alert.alert(t('world.map.real.place.limit', { count: PLACE_LIMIT }));
@@ -136,14 +137,18 @@ export default function RealMapScreen({ palette, fonts }) {
     setDraft(EMPTY_PLACE);
   };
 
+  // 点选位置清单里的条目 = 把它设为「当前分享给角色的位置」（与手机 handleSelect 同口径），
+  // 同时把字段回填到编辑表单。
   const pick = place => {
     setSelectedId(place.id);
     setDraft({
       name: place.name || '',
       latitude: place.latitude == null ? '' : String(place.latitude),
       longitude: place.longitude == null ? '' : String(place.longitude),
-      share: place.share === true,
     });
+    if (settings && settings.activePlaceId !== place.id) {
+      persist({ ...settings, activePlaceId: place.id }).catch(() => {});
+    }
   };
 
   const removeSelected = () => {
@@ -165,8 +170,10 @@ export default function RealMapScreen({ palette, fonts }) {
             ref={frameRef}
             title={t('world.map.real.places.title')}
             srcDoc={html}
-            // 地图页是自绘 HTML：不给 allow-same-origin 之外的权限，也不放行导航。
-            sandbox="allow-scripts"
+            // 地图页是自绘 HTML：需要 allow-same-origin 才能让父页面调用它暴露的
+            // __setMarker/__clearMarker（缺它时 contentWindow 访问直接抛 SecurityError，
+            // 标记永远不出现）；脚本来自仓库内共享模板 buildRealMapHtml，不是用户内容。
+            sandbox="allow-scripts allow-same-origin"
             style={{ flex: 1, width: '100%', border: 'none', background: '#1a1a2e' }}
           />
         )}
@@ -237,14 +244,28 @@ export default function RealMapScreen({ palette, fonts }) {
               />
             </Field>
           </Row>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: fonts.scaled(11), color: palette.textMuted }}>
-            <input
-              type="checkbox"
-              checked={draft.share === true}
-              onChange={event => setDraft(current => ({ ...current, share: event.target.checked }))}
-            />
-            {t('world.map.real.share')}
-          </label>
+          {/* 分享开关（手机 RealMapView 的 shareRow）：把当前选中的位置随对话发给角色。
+              与设置里的「位置感知」同时开启才会真正注入对话。 */}
+          {settings ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+              <Toggle
+                checked={settings.enabled === true}
+                onChange={value => persist({ ...settings, enabled: value === true }).catch(() => {})}
+                label={t('world.map.real.share')}
+                palette={palette}
+                fonts={fonts}
+                disabled={busy}
+              />
+              <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint, lineHeight: 1.6 }}>
+                {t('world.map.real.share.hint')}
+              </div>
+              {settings.awareness !== true ? (
+                <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint, lineHeight: 1.6 }}>
+                  {t('world.map.real.awarenessOff')}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <Row>
             <Button
               label={selected ? t('common.save') : t('world.map.real.place.add')}

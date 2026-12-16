@@ -22,15 +22,17 @@ import {
 } from '../../../src/storage/vector.js';
 import { testVectorConnection } from '../../../src/vectorMemory/index.js';
 import { VECTOR_TOP_K_MAX } from '../../../src/vectorMemory/limits.js';
+import { getApiConfigs } from '../../../src/storage/apiConfigs.js';
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import { Alert } from '../platform/alert.js';
-import { Button, Card, Divider, Field, Row, Select, TextInput, Toggle } from './ui.jsx';
+import { Button, Card, Divider, Field, Row, SecretInput, Select, TextInput, Toggle } from './ui.jsx';
 
 function SummaryCard({ palette, fonts }) {
   const { t } = useTranslation();
   const tRef = useRef(t);
   tRef.current = t;
   const [settings, setSettings] = useState(null);
+  const [configs, setConfigs] = useState([]);
   const [thresholdDraft, setThresholdDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const mountedRef = useRef(true);
@@ -43,6 +45,9 @@ function SummaryCard({ palette, fonts }) {
         setSettings(value);
         setThresholdDraft(String(value.threshold));
       })
+      .catch(() => {});
+    getApiConfigs()
+      .then(api => { if (mountedRef.current) setConfigs(Array.isArray(api.configs) ? api.configs : []); })
       .catch(() => {});
     return () => { mountedRef.current = false; };
   }, []);
@@ -106,6 +111,23 @@ function SummaryCard({ palette, fonts }) {
                 disabled={saving}
               />
             </Row>
+          </Field>
+          {/* 总结接口：与手机 PresetPanel 同一份 memorySummary.configId（默认跟随当前接口）。 */}
+          <Field label={t('preset.memory.configLabel')} palette={palette} fonts={fonts}>
+            <Select
+              value={String(settings.configId || '')}
+              options={[
+                { value: '', label: t('preset.memory.configDefault') },
+                ...configs.map(item => ({
+                  value: String(item.id),
+                  label: item.name || t('settings.api.unnamed'),
+                })),
+              ]}
+              onChange={value => save({ configId: value })}
+              palette={palette}
+              fonts={fonts}
+              disabled={saving}
+            />
           </Field>
           <Field label={t('preset.memory.maxEntriesLabel')} palette={palette} fonts={fonts}>
             <div style={{ width: 140 }}>
@@ -283,7 +305,7 @@ function VectorCard({ palette, fonts, character }) {
                 <TextInput value={active.baseUrl} onChange={value => patch({ baseUrl: value })} placeholder="https://api.openai.com/v1/embeddings" palette={palette} fonts={fonts} />
               </Field>
               <Field label={t('settings.vector.apiKey')} palette={palette} fonts={fonts}>
-                <TextInput value={active.apiKey} onChange={value => patch({ apiKey: value })} type="password" palette={palette} fonts={fonts} />
+                <SecretInput value={active.apiKey} onChange={value => patch({ apiKey: value })} palette={palette} fonts={fonts} />
               </Field>
               <Row>
                 <Field label={t('settings.vector.model')} palette={palette} fonts={fonts}>

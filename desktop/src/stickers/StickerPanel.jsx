@@ -52,8 +52,20 @@ function StickerTile({ sticker, palette, fonts, disabled, onSend }) {
   );
 }
 
-export default function StickerPanel({ stickers, palette, fonts, busy, disabled, onSend, onImport, onClose }) {
+export default function StickerPanel({
+  stickers,
+  palette,
+  fonts,
+  busy,
+  disabled,
+  onSend,
+  onImport,
+  onClose,
+  onRemove = null,
+  onMove = null,
+}) {
   const { t } = useTranslation();
+  const [editing, setEditing] = useState(false);
   return (
     <div style={{
       borderTop: `1px solid ${palette.divider}`,
@@ -66,6 +78,24 @@ export default function StickerPanel({ stickers, palette, fonts, busy, disabled,
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
         <strong style={{ fontSize: fonts.scaled(13), color: palette.text }}>{t('chat.sticker.title')}</strong>
         <div style={{ display: 'flex', gap: 6 }}>
+          {typeof onRemove === 'function' && stickers.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setEditing(value => !value)}
+              title={editing ? t('chat.sticker.editDoneA11y') : t('chat.sticker.editA11y')}
+              style={{
+                background: editing ? palette.surfaceAlt : 'transparent',
+                color: palette.textMuted,
+                border: `1px solid ${palette.divider}`,
+                borderRadius: 8,
+                padding: '4px 10px',
+                fontSize: fonts.scaled(12),
+                cursor: 'pointer',
+              }}
+            >
+              {editing ? t('chat.sticker.editDoneA11y') : t('chat.sticker.edit')}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={onImport}
@@ -106,23 +136,61 @@ export default function StickerPanel({ stickers, palette, fonts, busy, disabled,
           {t('chat.sticker.empty')}
         </div>
       ) : (
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(76px, 1fr))',
-          gap: 8,
-        }}
-        >
-          {stickers.map(sticker => (
-            <StickerTile
-              key={sticker.id}
-              sticker={sticker}
-              palette={palette}
-              fonts={fonts}
-              disabled={disabled}
-              onSend={onSend}
-            />
-          ))}
-        </div>
+        <>
+          {editing ? (
+            <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint, marginBottom: 6 }}>
+              {t('chat.sticker.editHint')}
+            </div>
+          ) : null}
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(76px, 1fr))',
+            gap: 8,
+          }}
+          >
+            {stickers.map((sticker, index) => (
+              <div key={sticker.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <StickerTile
+                  sticker={sticker}
+                  palette={palette}
+                  fonts={fonts}
+                  disabled={disabled || editing}
+                  onSend={onSend}
+                />
+                {editing ? (
+                  <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                    <button
+                      type="button"
+                      onClick={() => onMove && onMove(sticker, -1)}
+                      disabled={index === 0}
+                      title="←"
+                      style={{ border: `1px solid ${palette.divider}`, background: 'transparent', color: palette.textMuted, borderRadius: 6, cursor: index === 0 ? 'default' : 'pointer', fontSize: 11, padding: '1px 6px' }}
+                    >
+                      ←
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onMove && onMove(sticker, 1)}
+                      disabled={index === stickers.length - 1}
+                      title="→"
+                      style={{ border: `1px solid ${palette.divider}`, background: 'transparent', color: palette.textMuted, borderRadius: 6, cursor: index === stickers.length - 1 ? 'default' : 'pointer', fontSize: 11, padding: '1px 6px' }}
+                    >
+                      →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRemove && onRemove(sticker)}
+                      title={t('common.delete')}
+                      style={{ border: `1px solid ${palette.divider}`, background: 'transparent', color: palette.danger || '#ff5a5f', borderRadius: 6, cursor: 'pointer', fontSize: 11, padding: '1px 6px' }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </>
       )}
     </div>
   );

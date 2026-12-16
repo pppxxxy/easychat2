@@ -20,14 +20,14 @@ const SPEECH = read('src', 'platform', 'speech.js');
 const CAPS = read('src', 'platform', 'capabilities.js');
 const HOOK = read('src', 'provider', 'useDesktopChat.js');
 const PANE = read('src', 'provider', 'ChatPane.jsx');
+const MENU_PROPS = read('src', 'chat', 'buildChatMoreMenuProps.js');
 const MENU = read('src', 'chat', 'ChatMoreMenu.jsx');
 const ACTIONS = read('src', 'render', 'MessageActionsMenu.jsx');
 const POLYFILLS = read('src', 'polyfills.js');
 
-test('能力位：voicePlayback 已开，录音仍明确不可用', () => {
+test('能力位：voicePlayback 与 voiceRecording 均已开（MediaRecorder 实现录音）', () => {
   assert.match(CAPS, /voicePlayback:\s*true/, '语音播报能力位应为 true');
-  // 录音需要麦克风采集 + 原生录音 API，Electron 渲染层没有 expo-av 等价物。
-  assert.match(CAPS, /voiceRecording:\s*false/, '录音能力位不得被顺手打开');
+  assert.match(CAPS, /voiceRecording:\s*true/, '录音能力位应为 true（useDesktopVoiceSend）');
 });
 
 test('speech.js 是 Web Speech 实现，不是 unsupported 占位', () => {
@@ -51,14 +51,14 @@ test('聊天页复用共享 useChatTts，自动播报接进发送链路', () => 
   assert.ok(/autoBroadcastMessage/.test(HOOK), '缺 autoBroadcastMessage');
   assert.ok(/ttsSettings/.test(HOOK) && /toggleBroadcast/.test(HOOK) && /broadcastMessage/.test(HOOK),
     'tts 的三个入口未暴露给界面');
-  assert.ok(PANE.includes('autoBroadcast'), '聊天页未接自动播报开关');
-  assert.ok(PANE.includes('onToggleAutoBroadcast'), '聊天页缺开关回调');
+  assert.ok(MENU_PROPS.includes('autoBroadcast'), '聊天页未接自动播报开关');
+  assert.ok(MENU_PROPS.includes('onToggleAutoBroadcast'), '聊天页缺开关回调');
 });
 
 test('自动播报开关按目标值收敛（共享 toggle 是自取反、无参的）', () => {
   assert.ok(/autoBroadcast-\s*'|'auto-broadcast'/.test(MENU), '更多菜单缺自动播报项');
   // 传 value 进去会被静默忽略——必须自己比对当前值，语义才是真的受控。
-  assert.ok(/if \(!!value === current\) return/.test(PANE), '开关未按目标值收敛，value 被丢弃');
+  assert.ok(/if \(!!value === current\) return/.test(MENU_PROPS), '开关未按目标值收敛，value 被丢弃');
 });
 
 test('单条消息可手动播报，且只对助手消息露出', () => {

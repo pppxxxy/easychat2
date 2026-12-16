@@ -10,6 +10,7 @@
 // （桌面用纯文本 + 简单排版，够读）。导入时把这两种情况如实告知，不假装支持。
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { useApp } from '../../../../src/context/AppContext.js';
 import { useTranslation } from '../../../../src/i18n/I18nContext.js';
 import {
   BOOKS_DIR_NAME,
@@ -21,12 +22,16 @@ import {
   saveBookProgress,
 } from '../../../../src/books/library.js';
 import { markMediaWrite } from '../../../../src/storage/mediaProtection.js';
-// DOCX 正文抽取：共享纯函数（主进程只负责解 zip，见 electron/ipc/docx.js 的注释）。
-import { extractDocxText } from '../../../../src/books/docxText.js';
+import { deleteBookCommentsForBooks } from '../../../../src/books/comments.js';
+import { buildChapterList, splitBookIntoBlocks } from '../../../../src/books/blocks.js';
+import { MARKDOWN_FORMATS } from '../../../../src/books/markdownBook.js';
+// 正文提取：与手机 importBookFromPicker 同一份共享纯函数（txt/md/docx/html + 编码识别）。
+import { extractPlainText } from '../../../../src/books/extractText.js';
+import { purgeBooksFromShelves } from '../../../../src/books/shelves.js';
 import { Alert } from '../../platform/alert.js';
 import { getBridge } from '../../platform/bridge.js';
 import { documentDirectory } from '../../platform/fileSystem.js';
-import { Button, Card, Row } from '../../settings/ui.jsx';
+import { Button, Card, Row, TextInput } from '../../settings/ui.jsx';
 import RoleCommentPanel from './RoleCommentPanel.jsx';
 import BookReader from './BookReader.jsx';
 import BookshelfPanel from './BookshelfPanel.jsx';
@@ -58,18 +63,22 @@ async function readUriAsBase64(uri) {
   return btoa(binary);
 }
 
-export default function BooksScreen({ palette, fonts }) {
+export default function BooksScreen({ palette, fonts, onOpenChat = null }) {
   const { t } = useTranslation();
+  const { ensureCharacterSession, setPendingQuote, switchSession } = useApp();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  // 书架筛选结果（null = 未选书架，显示全部）。
+  // 书架筛选结果（null = 未选书架，显示全部）；叠加书名搜索（手机 BookScreen 同口径）。
   const [shelfFilter, setShelfFilter] = useState(null);
+  const [query, setQuery] = useState('');
   // 未选书架（null）或书架为空集时显示全部——与手机「全部」chip 同语义。
-  const shownItems = useMemo(
-    () => (Array.isArray(shelfFilter) && shelfFilter.length > 0 ? shelfFilter : items),
-    [shelfFilter, items]
-  );
+  const shownItems = useMemo(() => {
+    const base = (Array.isArray(shelfFilter) && shelfFilter.length > 0 ? shelfFilter : items);
+    const keyword = String(query || '').trim().toLowerCase();
+    if (!keyword) return base;
+    return base.filter(item => String(item.name || '').toLowerCase().includes(keyword));
+  }, [shelfFilter, items, query]);
   const [activeId, setActiveId] = useState('');
   // 阅读器当前章（由 BookReader 上报）：评论按这一章生成并锚定。
   const [readerChapter, setReaderChapter] = useState({ title: '', blockIndex: 0 });
@@ -117,55 +126,51 @@ export default function BooksScreen({ palette, fonts }) {
     if (busy) return;
     setBusy(true);
     try {
-      const result = await getBridge().media.pick('text');
+      // 书籍导入专用 kind：多选 + txt/md/docx/html（文本 kind 只收 200KB 且不落 uri）。
+      const result = await getBridge().media.pick('book');
       const picked = result && !result.canceled && Array.isArray(result.items) ? result.items : [];
       for (const item of picked) {
-        const ext = (String(item.uri || '').split('.').pop() || 'txt').toLowerCase();
-        // 支持的格式：纯文本类 + DOCX。
-        // DOCX 走主进程解 zip（node:zlib 只在主进程可用），取出正文后**存成 txt**——
-        // 这样阅读器、分章、进度全部沿用既有路径，不需要为 docx 另开一条读链。
-        const plain = ['txt', 'md', 'markdown', 'text'].includes(ext);
-        if (!plain && ext !== 'docx') {
-          Alert.alert(t('books.import.unsupported.title'), t('books.import.unsupported.body'));
-          continue;
-        }
         const id = `book-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        const storedExt = plain ? ext : 'txt';
-        const destination = `${documentDirectory}${BOOKS_DIR_NAME}/${id}.${storedExt}`;
-        if (plain) {
-          await getBridge().fs.copy(item.uri, destination);
-        } else {
-          // DOCX：经 fs handle 分块读字节（渲染层不传任意路径给主进程），
-          // 拼成 base64 交给 books:docxText 解包。
+        const destination = `${documentDirectory}${BOOKS_DIR_NAME}/${id}.txt`;
+        try {
           const base64 = await readUriAsBase64(item.uri);
-          // 主进程只解 zip 拿 XML；正文抽取用共享纯函数（两端同一份判定）。
-          const unpacked = await getBridge().books.docxXml(base64);
-          const text = unpacked && unpacked.ok === true
-            ? extractDocxText(unpacked.xml)
-            : '';
+          const bytes = Buffer.from(String(base64 || ''), 'base64');
+          const { text, encoding, format } = extractPlainText({ fileName: String(item.name || ''), bytes });
           if (!text || !text.trim()) {
-            Alert.alert(t('books.import.unsupported.title'), t('desktop.books.docxExtractFailed'));
+            Alert.alert(t('books.import.empty.title'), t('books.import.empty.body'));
             continue;
           }
+          await getBridge().fs.mkdir(`${documentDirectory}${BOOKS_DIR_NAME}`, true).catch(() => {});
           await getBridge().fs.write(destination, text, 'utf8');
+          markMediaWrite(destination);
+          const blocks = splitBookIntoBlocks(text, { markdown: MARKDOWN_FORMATS.includes(format) });
+          await saveBookItem(normalizeBookItem({
+            id,
+            name: String(item.name || '').replace(/\.[^.]+$/, '') || id,
+            uri: destination,
+            size: Number(item.size) || 0,
+            chars: text.length,
+            addedAt: Date.now(),
+            encoding,
+            format,
+            chapters: buildChapterList(blocks),
+          }));
+        } catch (error) {
+          const code = error && error.code;
+          if (code === 'DOCX_INVALID') {
+            Alert.alert(t('books.import.docxInvalid.title'), t('books.import.docxInvalid.body'));
+          } else if (code === 'DOCX_NO_BODY') {
+            Alert.alert(t('books.import.docxNoBody.title'), t('books.import.docxNoBody.body'));
+          } else if (code === 'DOCX_TOO_LARGE') {
+            Alert.alert(t('books.import.docxTooLarge.title'), t('books.import.docxTooLarge.body'));
+          } else if (code === 'UNSUPPORTED_FORMAT') {
+            Alert.alert(t('books.import.unsupported.title'), t('books.import.unsupported.body'));
+          } else {
+            Alert.alert(t('books.import.failed.title'), t('books.import.failed.body'));
+          }
+        } finally {
+          getBridge().fs.delete(item.uri, true).catch(() => {});
         }
-        markMediaWrite(destination);
-        // 用共享层的 readBookContent 统计字符数（与手机同一口径），保证进度/分章一致。
-        let chars = 0;
-        try {
-          const text = await readBookContent({ uri: destination });
-          chars = String(text || '').length;
-        } catch (error) {}
-        await saveBookItem(normalizeBookItem({
-          id,
-          name: String(item.name || '').replace(/\.[^.]+$/, '') || id,
-          uri: destination,
-          size: Number(item.size) || 0,
-          chars,
-          addedAt: Date.now(),
-          format: storedExt === 'md' || storedExt === 'markdown' ? 'markdown' : 'txt',
-        }));
-        getBridge().fs.delete(item.uri, true).catch(() => {});
       }
       await load();
     } catch (error) {
@@ -186,6 +191,11 @@ export default function BooksScreen({ palette, fonts }) {
           setBusy(true);
           try {
             await deleteBooks([book.id]);
+            // 与手机 BookScreen.handleDelete 同口径：评论 + 书架引用 + 正文文件一并清理。
+            deleteBookCommentsForBooks([book.id]).catch(() => {});
+            purgeBooksFromShelves([book.id]).catch(() => {});
+            const uri = String(book.uri || '');
+            if (uri) getBridge().fs.delete(uri, true).catch(() => {});
             if (activeId === book.id) {
               setActiveId('');
               setContent(null);
@@ -199,6 +209,28 @@ export default function BooksScreen({ palette, fonts }) {
         },
       },
     ]);
+  };
+
+  // 接话：切到该角色当前会话并把评论作为引用带入输入区（与手机 handleQuoteComment 同口径）。
+  const handleQuoteComment = async comment => {
+    if (!comment || !comment.characterId) return;
+    try {
+      const session = await ensureCharacterSession(comment.characterId);
+      if (!session || !session.id) throw new Error('no-session');
+      setPendingQuote({
+        sessionId: session.id,
+        payload: {
+          id: '',
+          name: comment.characterName || t('common.characterFallback'),
+          role: 'assistant',
+          text: comment.text,
+        },
+      });
+      if (typeof switchSession === 'function') await switchSession(session.id).catch(() => {});
+      if (typeof onOpenChat === 'function') onOpenChat();
+    } catch (error) {
+      Alert.alert(t('books.comments.quoteFailed.title'), t('books.comments.quoteFailed.body'));
+    }
   };
 
   if (activeBook) {
@@ -237,6 +269,8 @@ export default function BooksScreen({ palette, fonts }) {
             fonts={fonts}
             chapterTitle={readerChapter.title}
             chapterBlockIndex={readerChapter.blockIndex}
+            excerpt={readerChapter.excerpt || ''}
+            onQuoteComment={handleQuoteComment}
           />
         </div>
       </div>
@@ -273,10 +307,35 @@ export default function BooksScreen({ palette, fonts }) {
         onFilterChange={setShelfFilter}
       />
 
+      {/* 书名搜索（手机 BookScreen searchRow 同口径）。 */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <TextInput
+            value={query}
+            onChange={setQuery}
+            placeholder={t('books.search.placeholder')}
+            palette={palette}
+            fonts={fonts}
+          />
+        </div>
+        {query ? (
+          <Button
+            label={t('books.search.clear')}
+            onClick={() => setQuery('')}
+            palette={palette}
+            fonts={fonts}
+          />
+        ) : null}
+      </div>
+
       {shownItems.length === 0 && !loading ? (
-        <Card palette={palette} fonts={fonts} title={t('books.empty.title')}>
+        <Card
+          palette={palette}
+          fonts={fonts}
+          title={query.trim() ? t('books.search.empty.title') : t('books.empty.title')}
+        >
           <div style={{ fontSize: fonts.scaled(12), color: palette.textMuted, lineHeight: 1.7 }}>
-            {t('books.empty.body')}
+            {query.trim() ? t('books.search.empty.body') : t('books.empty.body')}
           </div>
         </Card>
       ) : null}

@@ -29,13 +29,14 @@ function codedError(code, messageKey) {
   return error;
 }
 
-export async function exportBackupToFile({ mode = 'full', includeSecrets = false, onProgress } = {}) {
+export async function exportBackupToFile({ mode = 'full', includeSecrets = false, onProgress, signal = null } = {}) {
   const info = await getBridge().app.info().catch(() => ({}));
   const exported = await exportBackup({
     appVersion: String(info.version || ''),
     mode,
     includeSecrets: includeSecrets === true,
     onProgress,
+    signal,
   });
   const stamp = new Date().toISOString().slice(0, 10);
   const fileName = `easychat2-backup-${stamp}.json`;

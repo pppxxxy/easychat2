@@ -130,9 +130,10 @@ test('两个编辑器的标签走 i18n，不得硬编码英文', () => {
 });
 
 test('语音形态与预设：三选 chip 与预设块都在（呈现可不同，语义须一致）', () => {
+  const VOICE = read('src', 'character', 'voiceLabels.js');
   for (const key of ['character.fields.voice.text', 'character.fields.voice.voiceText',
     'character.fields.voice.voice']) {
-    assert.ok(EDIT.includes(key), `语音形态缺 ${key}`);
+    assert.ok(VOICE.includes(key) || EDIT.includes(key), `语音形态缺 ${key}`);
   }
   assert.ok(EDIT.includes('makeCharacterPresetId'), '预设未复用共享 id 生成');
   assert.ok(EDIT.includes('character.detail.presets.hint'), '预设块缺说明');

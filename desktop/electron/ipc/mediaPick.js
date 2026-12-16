@@ -18,6 +18,9 @@ import { withLastDir } from './dialogDefaults.js';
 export const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
 export const MAX_TEXT_BYTES = 200 * 1024;
+// 音乐/书籍导入：与手机一样只受文件对话框选择限制（本地上传的大文件常见几十 MB）。
+export const MAX_AUDIO_BYTES = 100 * 1024 * 1024;
+export const MAX_BOOK_BYTES = 32 * 1024 * 1024;
 
 const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'heic', 'heif', 'avif'];
 const VIDEO_EXTENSIONS = ['mp4', 'mov', 'm4v', 'webm', '3gp', 'mkv'];
@@ -26,10 +29,16 @@ const TEXT_EXTENSIONS = [
   'html', 'htm', 'css', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'java',
   'c', 'cpp', 'h', 'hpp', 'sh', 'ini', 'toml', 'sql', 'env', 'text',
 ];
+// 与共享层 src/music/importMusic.js 的 MUSIC_EXTENSIONS / src/books/extractText.js 的
+// BOOK_EXTENSIONS 同口径（去掉前导点）。
+const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'flac', 'opus', 'wma', 'amr'];
+const BOOK_EXTENSIONS = ['txt', 'md', 'markdown', 'docx', 'html', 'htm'];
 
 const IMAGE_FILTERS = [{ name: 'Images', extensions: IMAGE_EXTENSIONS }];
 const VIDEO_FILTERS = [{ name: 'Videos', extensions: VIDEO_EXTENSIONS }];
 const TEXT_FILTERS = [{ name: 'Text', extensions: TEXT_EXTENSIONS }];
+const AUDIO_FILTERS = [{ name: 'Audio', extensions: AUDIO_EXTENSIONS }];
+const BOOK_FILTERS = [{ name: 'Books', extensions: BOOK_EXTENSIONS }];
 
 export const PICK_KINDS = Object.freeze({
   image: {
@@ -58,6 +67,26 @@ export const PICK_KINDS = Object.freeze({
     multi: true,
     filters: TEXT_FILTERS,
     readText: true,
+  },
+  // 音乐库导入：落到 cache/music-import/（renderer 复制进 documents/music/ 后删除）。
+  audio: {
+    dir: 'music-import',
+    prefix: 'audio',
+    root: 'cache',
+    maxBytes: MAX_AUDIO_BYTES,
+    extensions: AUDIO_EXTENSIONS,
+    multi: true,
+    filters: AUDIO_FILTERS,
+  },
+  // 书籍导入：落到 cache/book-import/（renderer 解码提取正文写入 documents/books/ 后删除）。
+  book: {
+    dir: 'book-import',
+    prefix: 'book',
+    root: 'cache',
+    maxBytes: MAX_BOOK_BYTES,
+    extensions: BOOK_EXTENSIONS,
+    multi: true,
+    filters: BOOK_FILTERS,
   },
   // 表情包导入：先落到 cache/sticker-import/（渲染层做 50% 缩放后再写 stickers/）。
   // 放 cache 而不是 documents，避免中途失败留下孤儿文件。

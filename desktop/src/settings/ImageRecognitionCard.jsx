@@ -134,8 +134,8 @@ export default function ImageRecognitionCard({ palette, fonts }) {
       </Field>
       <Field label={t('settings.imageRecognition.prompt')} hint={t('settings.imageRecognition.promptHint')} palette={palette} fonts={fonts}>
         <textarea
-          value={String(settings.prompt || '')}
-          onChange={event => persist({ prompt: event.target.value })}
+          value={String(settings.descriptionPrompt || '')}
+          onChange={event => persist({ descriptionPrompt: event.target.value })}
           placeholder={t('settings.imageRecognition.promptPlaceholder')}
           rows={4}
           style={{
@@ -153,6 +153,49 @@ export default function ImageRecognitionCard({ palette, fonts }) {
           }}
         />
       </Field>
+      {/* 输出/超时/并发/附原图：与手机 ImageRecognitionCard 同口径的四个运行参数
+          （共享 runtime 直接消费这些字段；此前桌面改不到）。 */}
+      <Field label={t('settings.imageRecognition.maxOutputTokens')} hint={t('settings.imageRecognition.maxOutputTokensHint')} palette={palette} fonts={fonts}>
+        <TextInput
+          value={String(settings.maxOutputTokens ?? '')}
+          onChange={value => persist({ maxOutputTokens: String(value || '').replace(/[^0-9]/g, '') })}
+          placeholder="512"
+          palette={palette}
+          fonts={fonts}
+          disabled={busy}
+        />
+      </Field>
+      <Field label={t('settings.imageRecognition.timeout')} hint={t('settings.imageRecognition.timeoutHint')} palette={palette} fonts={fonts}>
+        <TextInput
+          value={String(settings.timeoutSeconds ?? '')}
+          onChange={value => persist({ timeoutSeconds: String(value || '').replace(/[^0-9]/g, '') })}
+          placeholder="30"
+          palette={palette}
+          fonts={fonts}
+          disabled={busy}
+        />
+      </Field>
+      <Field label={t('settings.imageRecognition.concurrency')} hint={t('settings.imageRecognition.concurrencyHint')} palette={palette} fonts={fonts}>
+        <TextInput
+          value={String(settings.concurrency ?? '')}
+          onChange={value => persist({ concurrency: String(value || '').replace(/[^0-9]/g, '') })}
+          placeholder="2"
+          palette={palette}
+          fonts={fonts}
+          disabled={busy}
+        />
+      </Field>
+      <Toggle
+        checked={settings.attachOriginal === true}
+        onChange={value => persist({ attachOriginal: value })}
+        label={t('settings.imageRecognition.attachOriginal')}
+        palette={palette}
+        fonts={fonts}
+        disabled={busy}
+      />
+      <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint, lineHeight: 1.6 }}>
+        {t('settings.imageRecognition.attachOriginalHint')}
+      </div>
     </Card>
   );
 }

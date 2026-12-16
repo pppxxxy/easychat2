@@ -70,36 +70,46 @@ export default function useMusicPlaylists({ items, t }) {
     setPlaylistPrompt({ visible: false, mode: 'create', playlistId: '', draft: '' });
   }, [playlistSaving]);
 
-  const confirmPlaylistName = useCallback(async () => {
-    if (playlistSaving) return;
-    const name = String(playlistPrompt.draft || '').trim();
+  // 具名提交（供没有弹层层级的宿主直接给参数，例如桌面行内表单）：
+  // 状态闭包里的 playlistPrompt 在这些宿主里可能还没刷新，不能靠它读草稿。
+  const submitPlaylistName = useCallback(async ({ mode = 'create', playlistId = '', draft = '' } = {}) => {
+    if (playlistSaving) return false;
+    const name = String(draft || '').trim();
     if (!name) {
       Alert.alert(t('music.playlists.title'), t('music.playlists.nameEmpty'));
-      return;
+      return false;
     }
     const duplicated = playlists.some(item => (
       item.name === name
-      && (playlistPrompt.mode === 'create' || item.id !== playlistPrompt.playlistId)
+      && (mode === 'create' || item.id !== playlistId)
     ));
     if (duplicated) {
       Alert.alert(t('music.playlists.title'), t('music.playlists.duplicate'));
-      return;
+      return false;
     }
     setPlaylistSaving(true);
     try {
-      if (playlistPrompt.mode === 'rename') {
-        await renameMusicPlaylist(playlistPrompt.playlistId, name);
+      if (mode === 'rename') {
+        await renameMusicPlaylist(playlistId, name);
       } else {
         await createMusicPlaylist(name);
       }
       await reloadPlaylists();
       setPlaylistPrompt({ visible: false, mode: 'create', playlistId: '', draft: '' });
+      return true;
     } catch (error) {
       Alert.alert(t('music.playlists.title'), t('music.playlists.saveFailed'));
+      return false;
     } finally {
       setPlaylistSaving(false);
     }
-  }, [playlistPrompt, playlistSaving, playlists, reloadPlaylists, t]);
+  }, [playlistSaving, playlists, reloadPlaylists, t]);
+
+  const confirmPlaylistName = useCallback(async () => submitPlaylistName({
+    mode: playlistPrompt.mode,
+    playlistId: playlistPrompt.playlistId,
+    draft: playlistPrompt.draft,
+  }), [playlistPrompt, submitPlaylistName]);
 
   const confirmDeletePlaylist = useCallback(playlist => {
     if (!playlist) return;
@@ -126,9 +136,10 @@ export default function useMusicPlaylists({ items, t }) {
     );
   }, [reloadPlaylists, t]);
 
-  // 在「加入/移出歌单」弹窗里勾选：只更新目标歌单，其余保持不动。
-  const toggleSongInPlaylist = useCallback((playlist, included) => {
-    const songId = playlistPickerSongId;
+  // 在「加入/移出歌单」弹窗/列表里勾选：只更新目标歌单，其余保持不动。
+  // songIdOverride：宿主在同一次点击里刚选了歌（state 尚未刷新）时显式传入目标歌。
+  const toggleSongInPlaylist = useCallback((playlist, included, songIdOverride = '') => {
+    const songId = String(songIdOverride || playlistPickerSongId || '');
     if (!songId || !playlist) return;
     setSongInPlaylist(playlist.id, songId, included)
       .then(updated => {
@@ -155,6 +166,7 @@ export default function useMusicPlaylists({ items, t }) {
     openCreatePlaylist,
     openRenamePlaylist,
     closePlaylistPrompt,
+    submitPlaylistName,
     confirmPlaylistName,
     confirmDeletePlaylist,
     toggleSongInPlaylist,

@@ -28,8 +28,11 @@ export default function MessageList({
   onCommand,
   onMenu,
   onGenerateImage = null,
-  // 图片预览里的「另存为」：与消息菜单同一个动作（chat/saveImageAs.js）。
   onSaveImage = null,
+  fullWidth = false,
+  richHtml = true,
+  thinkingDisplay = 'fold',
+  onQuoteClick = null,
   // 窗口化（与手机同一语义）：只渲染尾部 windowSize 条，更早的用「加载更早消息」放开。
   windowSize = 0,
   onExpandWindow = null,
@@ -135,6 +138,10 @@ export default function MessageList({
               onMenu={onMenu}
               onGenerateImage={onGenerateImage}
               onSaveImage={onSaveImage}
+              fullWidth={fullWidth}
+              richHtml={richHtml}
+              thinkingDisplay={thinkingDisplay}
+              onQuoteClick={onQuoteClick}
               speakerName={isGroup && !message.isUser && message.role !== 'user' && speakerNameOf
                 ? speakerNameOf(message, memberNames, groupName)
                 : ''}

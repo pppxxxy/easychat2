@@ -1,4 +1,6 @@
 // 桌面设置页的通用控件（纯展示，无业务逻辑）。
+import { useState } from 'react';
+
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 
 export function Card({ title, hint, children, palette, fonts, tone }) {
@@ -75,6 +77,7 @@ export function TextInput({
 
 export function SecretInput({ value, onChange, placeholder, palette, fonts }) {
   const { t } = useTranslation();
+  const [visible, setVisible] = useState(false);
   return (
     <div style={{ position: 'relative', display: 'flex' }}>
       <TextInput
@@ -83,22 +86,29 @@ export function SecretInput({ value, onChange, placeholder, palette, fonts }) {
         placeholder={placeholder}
         palette={palette}
         fonts={fonts}
-        type="password"
+        type={visible ? 'text' : 'password'}
       />
-      <span
-        title={t('settings.secret.show')}
+      <button
+        type="button"
+        onClick={() => setVisible(current => !current)}
+        title={visible ? t('settings.secret.hide') : t('settings.secret.show')}
+        aria-label={visible ? t('settings.secret.hide') : t('settings.secret.show')}
         style={{
           position: 'absolute',
-          right: 8,
+          right: 6,
           top: '50%',
           transform: 'translateY(-50%)',
-          fontSize: 11,
+          background: 'transparent',
+          border: 'none',
           color: palette.textFaint,
-          pointerEvents: 'none',
+          cursor: 'pointer',
+          fontSize: 12,
+          padding: '2px 4px',
+          lineHeight: 1,
         }}
       >
-        ●
-      </span>
+        {visible ? '◉' : '●'}
+      </button>
     </div>
   );
 }

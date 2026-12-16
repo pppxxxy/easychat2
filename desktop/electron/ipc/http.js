@@ -81,12 +81,13 @@ export function createHttpProxy({ sendEvent, httpModule = http, httpsModule = ht
   const active = new Map();
   let nextRequestId = 1;
 
-  function start({ method = 'GET', url, headers = {}, body = null } = {}) {
+  function start({ method = 'GET', url, headers = {}, body = null, responseType = 'text' } = {}) {
     const requestId = nextRequestId;
     nextRequestId += 1;
     const parsed = new URL(String(url));
     const mod = parsed.protocol === 'http:' ? httpModule : httpsModule;
-    const decoder = new TextDecoder('utf-8');
+    const binary = responseType === 'arraybuffer' || responseType === 'blob';
+    const decoder = binary ? null : new TextDecoder('utf-8');
     let seq = 0;
     let settled = false;
     let firstByteTimer = null;
@@ -122,6 +123,15 @@ export function createHttpProxy({ sendEvent, httpModule = http, httpsModule = ht
       sendEvent({ type: 'status', requestId, status: response.statusCode || 0 });
       response.on('data', chunk => {
         if (settled) return;
+        // 二进制响应（云 TTS 的 arraybuffer）：逐块按 base64 送回渲染层（IPC 结构化克隆
+        // 传大 Buffer 不如 base64 稳定），由 XHR 适配器拼回 ArrayBuffer。
+        if (binary) {
+          const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          if (buffer.length === 0) return;
+          seq += 1;
+          sendEvent({ type: 'chunk', requestId, seq, base64: buffer.toString('base64') });
+          return;
+        }
         const text = decoder.decode(chunk, { stream: true });
         if (!text) return;
         seq += 1;
@@ -129,10 +139,12 @@ export function createHttpProxy({ sendEvent, httpModule = http, httpsModule = ht
       });
       response.on('end', () => {
         // flush 尾部残留字节（跨块截断的最后一个多字节字符）。
-        const tail = decoder.decode();
-        if (tail) {
-          seq += 1;
-          sendEvent({ type: 'chunk', requestId, seq, text: tail });
+        if (!binary) {
+          const tail = decoder.decode();
+          if (tail) {
+            seq += 1;
+            sendEvent({ type: 'chunk', requestId, seq, text: tail });
+          }
         }
         settle('done');
       });

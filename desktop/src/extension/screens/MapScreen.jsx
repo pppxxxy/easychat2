@@ -14,6 +14,7 @@ import { useApp } from '../../../../src/context/AppContext.js';
 import { useTranslation } from '../../../../src/i18n/I18nContext.js';
 import {
   MAP_GRID_SIZE,
+  MAP_OWNER_NONE,
   MAP_OWNER_SELF,
   canAddResident,
   canAssignOwner,
@@ -26,7 +27,7 @@ import {
 } from '../../../../src/worldMap/map.js';
 import { getWorldMap, updateWorldMap } from '../../../../src/storage/worldMap.js';
 import { Alert } from '../../platform/alert.js';
-import { Button, Card, Field, Row, Select, TextInput } from '../../settings/ui.jsx';
+import { Button, Card, Field, Row, Select, TextInput, Toggle } from '../../settings/ui.jsx';
 import RealMapScreen from './RealMapScreen.jsx';
 
 // 网格显示尺寸：40×40 在 1:1 像素下是 40px/格 = 1600px，桌面窗口放不下，
@@ -40,7 +41,13 @@ export default function MapScreen({ palette, fonts }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState(null);
-  const [draft, setDraft] = useState({ name: '', ownerId: '', residentId: '' });
+  // ownerType 用 'character' | MAP_OWNER_NONE | MAP_OWNER_SELF；residents 支持多人同住。
+  const [draft, setDraft] = useState({
+    name: '',
+    ownerType: MAP_OWNER_SELF,
+    ownerId: '',
+    residentIds: [],
+  });
   // 视图：网格（原有）/ 真实地图（S37 补）。真实地图是一整块独立界面，
   // 与网格共用同一份 location 数据（storage/location.js），互不覆盖。
   const [mapView, setMapView] = useState('grid');
@@ -76,13 +83,43 @@ export default function MapScreen({ palette, fonts }) {
   const pickCell = (x, y) => {
     const existing = houseAtCell(houses, x, y);
     setSelected({ x, y });
-    setDraft(existing
-      ? {
-        name: existing.name || '',
-        ownerId: existing.ownerType === 'character' ? existing.ownerId : '',
-        residentId: existing.residents[0] || '',
+    // 无主房必须保持无主打开：默认成「自己」会撞「每人最多 1 栋」而保存失败。
+    const ownerType = existing
+      ? (existing.ownerType === 'character' ? 'character' : (existing.ownerType === MAP_OWNER_NONE ? MAP_OWNER_NONE : MAP_OWNER_SELF))
+      : MAP_OWNER_SELF;
+    setDraft(existing ? {
+      name: existing.name || '',
+      ownerType,
+      ownerId: existing.ownerType === 'character' ? String(existing.ownerId || '') : '',
+      residentIds: Array.isArray(existing.residents) ? existing.residents.slice() : [],
+    } : {
+      name: '',
+      ownerType: MAP_OWNER_SELF,
+      ownerId: '',
+      residentIds: [],
+    });
+  };
+
+  const toggleResident = characterId => {
+    const existing = selected ? houseAtCell(houses, selected.x, selected.y) : null;
+    const houseId = existing ? existing.id : '';
+    setDraft(current => {
+      const ids = Array.isArray(current.residentIds) ? current.residentIds : [];
+      if (ids.includes(characterId)) {
+        return { ...current, residentIds: ids.filter(item => item !== characterId) };
       }
-      : { name: '', ownerId: '', residentId: '' });
+      // 一个角色最多住 1 栋：已在别家住则提示其现有房号（与手机 toggleResident 同口径）。
+      const check = canAddResident(houses, characterId, houseId);
+      if (check && check.ok === false) {
+        const label = houseNumberLabel(check.conflict || {}, houses);
+        Alert.alert(t('map.alert.moveInFailed.title'), t('map.alert.moveInFailed.body', {
+          name: String((characterMap.get(characterId) || {}).name || t('map.characterFallback')),
+          label: label || t('map.otherHouse'),
+        }));
+        return current;
+      }
+      return { ...current, residentIds: [...ids, characterId] };
+    });
   };
 
   const saveHouse = async () => {
@@ -90,9 +127,9 @@ export default function MapScreen({ palette, fonts }) {
     setBusy(true);
     try {
       const existing = houseAtCell(houses, selected.x, selected.y);
-      const owner = draft.ownerId
+      const owner = draft.ownerType === 'character' && draft.ownerId
         ? { type: 'character', id: draft.ownerId }
-        : { type: MAP_OWNER_SELF };
+        : { type: draft.ownerType === MAP_OWNER_NONE ? MAP_OWNER_NONE : MAP_OWNER_SELF };
       // 「每人最多 1 栋」由共享层判定：冲突时如实拒绝，不静默覆盖别人的房子。
       const check = canAssignOwner(
         houses.filter(item => !existing || item.id !== existing.id),
@@ -100,7 +137,6 @@ export default function MapScreen({ palette, fonts }) {
         existing ? existing.id : ''
       );
       if (check && check.ok === false) {
-        // canAssignOwner 返回 { ok, conflict }：冲突的那栋房子决定文案（角色房还是自己的房）。
         const conflict = check.conflict || {};
         const label = houseNumberLabel(conflict, houses);
         const name = String((characterMap.get(draft.ownerId) || {}).name || t('map.characterFallback'));
@@ -112,13 +148,14 @@ export default function MapScreen({ palette, fonts }) {
         );
         return;
       }
-      const residents = draft.residentId ? [draft.residentId] : [];
-      if (draft.residentId) {
-        // canAddResident 返回 { ok, conflict }，conflict 是它当前住的那栋房子。
-        const addCheck = canAddResident(houses, draft.residentId, existing ? existing.id : '');
+      const residents = Array.isArray(draft.residentIds) ? draft.residentIds.slice() : [];
+      const previousResidents = existing && Array.isArray(existing.residents) ? existing.residents : [];
+      for (const residentId of residents) {
+        if (previousResidents.includes(residentId)) continue;
+        const addCheck = canAddResident(houses, residentId, existing ? existing.id : '');
         if (addCheck && addCheck.ok === false) {
           Alert.alert(t('map.alert.moveInFailed.title'), t('map.alert.moveInFailed.body', {
-            name: String((characterMap.get(draft.residentId) || {}).name || t('map.characterFallback')),
+            name: String((characterMap.get(residentId) || {}).name || t('map.characterFallback')),
             label: houseNumberLabel(addCheck.conflict || {}, houses),
           }));
           return;
@@ -182,21 +219,15 @@ export default function MapScreen({ palette, fonts }) {
     return palette.accent || palette.primary;
   };
 
+  // 屋主选项：自己 / 无主（删角色留下的房子）/ 任一角色。
   const characterOptions = [
-    { value: '', label: t('map.owner.self') },
+    { value: MAP_OWNER_SELF, label: t('map.owner.self') },
+    { value: MAP_OWNER_NONE, label: t('world.map.owner.none') },
     ...Array.from(characterMap.values()).map(item => ({
       value: item.id,
       label: item.name || t('common.unnamedCharacter'),
     })),
   ];
-  const residentOptions = [
-    { value: '', label: t('map.house.noResidents') },
-    ...Array.from(characterMap.values()).map(item => ({
-      value: item.id,
-      label: item.name || t('common.unnamedCharacter'),
-    })),
-  ];
-
   // 视图切换条：两个视图都是「世界地图」，只是呈现方式不同。
   const viewSwitch = (
     <Row>
@@ -264,7 +295,9 @@ export default function MapScreen({ palette, fonts }) {
                 type="button"
                 onClick={() => pickCell(x, y)}
                 title={house
-                  ? `${houseNumberLabel(house, houses)} · ${house.ownerType === 'character' ? (house.ownerName || t('map.characterFallback')) : t('map.owner.self')}`
+                  ? `${houseNumberLabel(house, houses)} · ${house.ownerType === 'character'
+                    ? (house.ownerName || t('map.characterFallback'))
+                    : (house.ownerType === MAP_OWNER_NONE ? t('world.map.owner.none') : t('map.owner.self'))}`
                   : `${x},${y}`}
                 style={{
                   width: CELL_SIZE,
@@ -302,21 +335,35 @@ export default function MapScreen({ palette, fonts }) {
             </Field>
             <Field label={t('map.owner.set')} palette={palette} fonts={fonts}>
               <Select
-                value={draft.ownerId}
+                value={draft.ownerType === 'character' ? draft.ownerId : draft.ownerType}
                 options={characterOptions}
-                onChange={value => setDraft(current => ({ ...current, ownerId: value }))}
+                onChange={value => setDraft(current => ({
+                  ...current,
+                  ownerType: value === MAP_OWNER_SELF || value === MAP_OWNER_NONE ? value : 'character',
+                  ownerId: value === MAP_OWNER_SELF || value === MAP_OWNER_NONE ? '' : value,
+                }))}
                 palette={palette}
                 fonts={fonts}
               />
             </Field>
-            <Field label={t('map.house.noResidents')} palette={palette} fonts={fonts}>
-              <Select
-                value={draft.residentId}
-                options={residentOptions}
-                onChange={value => setDraft(current => ({ ...current, residentId: value }))}
-                palette={palette}
-                fonts={fonts}
-              />
+            <Field
+              label={t('map.editor.residentsSelected', { n: (draft.residentIds || []).length })}
+              hint={t('map.editor.residentsPlaceholder')}
+              palette={palette}
+              fonts={fonts}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {Array.from(characterMap.values()).map(item => (
+                  <Toggle
+                    key={item.id}
+                    checked={Array.isArray(draft.residentIds) && draft.residentIds.includes(item.id)}
+                    onChange={() => toggleResident(item.id)}
+                    label={item.name || t('common.unnamedCharacter')}
+                    palette={palette}
+                    fonts={fonts}
+                  />
+                ))}
+              </div>
             </Field>
             <Row>
               <Button

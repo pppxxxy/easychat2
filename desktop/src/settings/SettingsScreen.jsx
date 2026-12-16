@@ -9,6 +9,8 @@
 import { useMemo, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
+import { getBridge } from '../platform/bridge.js';
+import { Alert } from '../platform/alert.js';
 import ApiCard from './ApiCard.jsx';
 import AutoBackupCard from './AutoBackupCard.jsx';
 import CharacterLockCard from './CharacterLockCard.jsx';
@@ -66,6 +68,24 @@ function AboutCard({ palette, fonts, version, onTutorial, onDisclaimer, onBackup
           <Button label={t('settings.about.tutorial')} onClick={onTutorial} palette={palette} fonts={fonts} />
           <Button label={t('settings.about.disclaimer')} onClick={onDisclaimer} palette={palette} fonts={fonts} />
           <Button label={t('settings.about.backup')} onClick={onBackup} palette={palette} fonts={fonts} />
+          <Button
+            label={t('settings.about.github')}
+            onClick={() => {
+              getBridge().app.openExternal('https://github.com/pppxxxy/easychat2')
+                .catch(() => Alert.alert(t('settings.about.github'), 'https://github.com/pppxxxy/easychat2'));
+            }}
+            palette={palette}
+            fonts={fonts}
+          />
+          <Button
+            label={t('settings.about.checkUpdate')}
+            onClick={() => {
+              getBridge().app.openExternal('https://github.com/pppxxxy/easychat2/releases')
+                .catch(() => Alert.alert(t('settings.about.checkUpdate'), 'https://github.com/pppxxxy/easychat2/releases'));
+            }}
+            palette={palette}
+            fonts={fonts}
+          />
           {/* 更新说明：与手机「关于 → 更新说明」同位。只读缓存、不联网。
               手机在无缓存时显示「暂无更新说明」而不是把入口藏起来——这里照搬，
               用户才知道「有这个功能，只是当前没有内容」。 */}
@@ -79,8 +99,7 @@ function AboutCard({ palette, fonts, version, onTutorial, onDisclaimer, onBackup
         </div>
         <div style={{ fontSize: fonts.scaled(11), color: palette.textFaint, marginTop: 4 }}>
           https://github.com/pppxxxy/easychat2
-        </div>
-      </div>
+        </div>      </div>
     </Card>
   );
 }
@@ -90,6 +109,7 @@ export default function SettingsScreen({
   fonts,
   version,
   character,
+  initialSection = 'api',
   onTutorial,
   onDisclaimer,
   onBackup,
@@ -97,7 +117,7 @@ export default function SettingsScreen({
   hasAnnouncement = false,
 }) {
   const { t } = useTranslation();
-  const [section, setSection] = useState('api');
+  const [section, setSection] = useState(initialSection);
   // 设置搜索：桌面分区与手机不同，索引在 desktopSearchIndex.js 里做过映射，
   // 保证「搜到的每一条都能跳到真实存在的卡」。
   const [query, setQuery] = useState('');

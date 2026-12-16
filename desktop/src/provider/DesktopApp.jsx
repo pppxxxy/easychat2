@@ -9,14 +9,13 @@
 // 界面只做桌面首版所需：角色列表 / 会话列表 / 文本收发（流式）/ 重新生成 /
 // 语言与主题切换 / 应用内 Alert；正文渲染（Markdown/富 HTML/媒体）见 render/。
 // 附件与表情包发送在 S4b 接入。
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { AppProvider, useApp } from '../../../src/context/AppContext.js';
 import { I18nProvider, useTranslation } from '../../../src/i18n/I18nContext.js';
 import { ThemeProvider, useTheme } from '../../../src/theme/ThemeContext.js';
 import { createGroupSession } from '../../../src/storage/sessionList.js';
 import { requestGreetingPicker } from '../chat/greetingRequest.js';
-import { mediaUrl } from '../platform/mediaUrl.js';
 import { Alert } from '../platform/alert.js';
 import { getBridge } from '../platform/bridge.js';
 import {
@@ -47,6 +46,7 @@ import { isOnboardingDone } from '../../../src/storage/settings/onboarding.js';
 import TutorialDialog from '../settings/TutorialDialog.jsx';
 import ChatPane from './ChatPane.jsx';
 import AlertHost from './AlertHost.jsx';
+import Avatar from './ShellAvatar.jsx';
 
 const DEFAULT_NEW_CHARACTER = {
   name: 'New Character',
@@ -62,37 +62,12 @@ const DEFAULT_NEW_CHARACTER = {
   regex: [],
 };
 
-function Avatar({ uri, name, size = 40 }) {
-  const src = useMemo(() => (uri ? mediaUrl(uri) : null), [uri]);
-  if (src) {
-    return <img src={src} alt="" style={{ width: size, height: size, borderRadius: size / 2, objectFit: 'cover', flex: 'none' }} />;
-  }
-  return (
-    <div style={{
-      width: size,
-      height: size,
-      borderRadius: size / 2,
-      flex: 'none',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      background: '#2a2f3d',
-      color: '#9aa3b5',
-      fontSize: size * 0.42,
-      fontWeight: 700,
-    }}
-    >
-      {String(name || '?').slice(0, 1).toUpperCase()}
-    </div>
-  );
-}
-
 // 应用内 Alert 宿主已抽到 ./AlertHost.jsx（键盘可达：Esc/Enter/焦点陷阱/aria）。
 
 
 function Shell() {
   const { t, localeId, setLocaleId } = useTranslation();
-  const { theme, fonts, tokens, themeId, setThemeId, themes } = useTheme();
+  const { theme, fonts, tokens, themeId, setThemeId, themes, reloadAppearance } = useTheme();
   const {
     characters,
     activeId,
@@ -118,6 +93,8 @@ function Shell() {
   const [importStatus, setImportStatus] = useState(null);
   const [showBackup, setShowBackup] = useState(false);
   const [view, setView] = useState('chat');
+  // 设置页初始分区：聊天内「语音转文字设置」入口需要直达「对话体验」分区。
+  const [settingsSection, setSettingsSection] = useState('api');
   // 角色库页（卡片网格）与角色编辑页分开：库页是「选谁」，编辑页是「改什么」。
   const [characterScreen, setCharacterScreen] = useState('library');
   // 创建群聊：与手机一致从角色库/记忆侧发起，成功后直接进聊天页。
@@ -125,6 +102,7 @@ function Shell() {
   // 扩展页的二级路由（手机侧是 native-stack，桌面用 id → 组件表，见 extension/extensionRoutes.js）。
   const [extensionScreenId, setExtensionScreenId] = useState('');
   const [showTutorial, setShowTutorial] = useState(false);
+  const [tutorialChapter, setTutorialChapter] = useState('');
   const [showDisclaimer, setShowDisclaimer] = useState(false);
   const [appVersion, setAppVersion] = useState('');
   // 应用内公告：启动静默拉取（命中才弹）+ 设置页只读缓存。
@@ -193,6 +171,7 @@ function Shell() {
     ready: loaded && firstRunStage === 'done',
     charactersRef,
     appVersion,
+    refreshAppData,
   });
 
   // 角色删除：必须连带处理它的会话/动态/向量记忆（手机 runCharacterDelete 同一编排）。
@@ -551,7 +530,8 @@ function Shell() {
             fonts={fonts}
             version={appVersion}
             character={activeCharacter}
-            onTutorial={() => setShowTutorial(true)}
+            initialSection={settingsSection}
+            onTutorial={() => { setTutorialChapter(''); setShowTutorial(true); }}
             onDisclaimer={() => setShowDisclaimer(true)}
             onBackup={() => setShowBackup(true)}
             onAnnouncement={() => setShowAnnouncement(true)}
@@ -631,7 +611,7 @@ function Shell() {
                 setPendingTarget({ sessionId: session.id, messageId: session.messageId });
               }
             }}
-            onTutorial={() => setShowTutorial(true)}
+            onTutorial={topic => { setTutorialChapter(String(topic || '')); setShowTutorial(true); }}
             onCreateGroup={() => setGroupCreateOpen(true)}
           />
         ) : view === 'extension' ? (
@@ -699,6 +679,14 @@ function Shell() {
               palette={palette}
               fonts={fonts}
               tokens={tokens}
+              onOpenTranscription={() => {
+                setSettingsSection('experience');
+                setView('settings');
+              }}
+              onOpenSystemSettings={() => {
+                setSettingsSection('api');
+                setView('settings');
+              }}
               // 「编辑角色」是聊天菜单的一等公民（手机同款）；公告复用免责条款弹层。
               onEditCharacter={() => { setCharacterScreen('edit'); setView('character'); }}
               onOpenNotice={() => setShowDisclaimer(true)}
@@ -731,6 +719,7 @@ function Shell() {
           ensureCharacterSession,
           updateCharacter,
           refreshAppData,
+          reloadAppearance,
         }}
       />
       <TutorialDialog
@@ -745,6 +734,7 @@ function Shell() {
         }}
         palette={palette}
         fonts={fonts}
+        initialChapterId={tutorialChapter}
       />
       <DisclaimerDialog
         open={showDisclaimer || firstRunStage === 'disclaimer'}

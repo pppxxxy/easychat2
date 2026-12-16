@@ -8,6 +8,7 @@ import { setStringAsync } from '../platform/clipboard.js';
 import { mediaUrl } from '../platform/mediaUrl.js';
 import MediaMessage from './MediaMessage.jsx';
 import RichHtmlFrame from './RichHtmlFrame.jsx';
+import VoiceBubble from './VoiceBubble.jsx';
 import { renderMarkdownHtml } from './markdown.js';
 import { RENDER_KIND, resolveMessageRenderKind } from './messageRenderKind.js';
 
@@ -31,11 +32,12 @@ function PendingDots({ palette }) {
   );
 }
 
-function Reasoning({ text, palette, fonts }) {
+function Reasoning({ text, palette, fonts, display = 'fold' }) {
   const { t } = useTranslation();
+  if (display === 'off') return null;
   if (!String(text || '').trim()) return null;
   return (
-    <details style={{ marginBottom: 8 }}>
+    <details open={display === 'open'} style={{ marginBottom: 8 }}>
       <summary style={{ cursor: 'pointer', color: palette.textFaint, fontSize: fonts.scaled(12), userSelect: 'none' }}>
         {t('chat.bubble.thinking')}
       </summary>
@@ -57,18 +59,23 @@ function Reasoning({ text, palette, fonts }) {
   );
 }
 
-function Quote({ quoted, palette, fonts }) {
+function Quote({ quoted, palette, fonts, onQuoteClick = null }) {
   const { t } = useTranslation();
   if (!quoted || !quoted.text) return null;
   return (
-    <div style={{
-      marginBottom: 8,
-      padding: '6px 10px',
-      borderLeft: `3px solid ${palette.primaryMuted || palette.primary}`,
-      borderRadius: '0 8px 8px 0',
-      background: palette.surfaceAlt,
-      maxWidth: '100%',
-    }}
+    <div
+      role={onQuoteClick && quoted.id ? 'button' : undefined}
+      tabIndex={onQuoteClick && quoted.id ? 0 : undefined}
+      onClick={() => { if (typeof onQuoteClick === 'function') onQuoteClick(quoted); }}
+      style={{
+        marginBottom: 8,
+        padding: '6px 10px',
+        borderLeft: `3px solid ${palette.primaryMuted || palette.primary}`,
+        borderRadius: '0 8px 8px 0',
+        background: palette.surfaceAlt,
+        maxWidth: '100%',
+        cursor: onQuoteClick && quoted.id ? 'pointer' : 'default',
+      }}
     >
       <div style={{ fontSize: fonts.scaled(11), fontWeight: 700, color: palette.textMuted, marginBottom: 2 }}>
         {quoted.name || t('chat.bubble.quoteOriginal')}
@@ -164,23 +171,34 @@ export default function MessageRow({
   onGenerateImage = null,
   onSaveImage = null,
   speakerName = '',
+  fullWidth = false,
+  richHtml = true,
+  thinkingDisplay = 'fold',
+  onQuoteClick = null,
 }) {
   const { t } = useTranslation();
   const kind = resolveMessageRenderKind(message);
+  // richHtml 关闭时：含 HTML 的助手消息与其他消息一样按 Markdown/纯文本渲染，
+  // 不再走沙箱 iframe（与手机 chatOptions.richHtml 开关同口径）。
+  const useRichHtml = richHtml !== false;
+  const effectiveKind = (!useRichHtml && kind === RENDER_KIND.HTML) ? RENDER_KIND.MARKDOWN : kind;
   const markdown = useMemo(
-    () => (kind === RENDER_KIND.MARKDOWN ? renderMarkdownHtml(message.text) : null),
-    [kind, message.text]
+    () => (effectiveKind === RENDER_KIND.MARKDOWN ? renderMarkdownHtml(message.text) : null),
+    [effectiveKind, message.text]
   );
   if (kind === RENDER_KIND.EMPTY) return null;
 
   const isUser = message.role === 'user';
   const isError = kind === RENDER_KIND.ERROR;
   const isMedia = kind === RENDER_KIND.MEDIA;
+  const isVoice = kind === RENDER_KIND.VOICE;
+  // 助手语音形态（voice-text）：正文照常显示，语音气泡挂在正文下方（手机同口径）。
+  const showRoleVoice = !isUser && !isVoice && !!message.audio && message.voiceMode !== 'voice';
   const text = String(message.text || '');
   // 气泡样式（圆润 / 卡片 / 无底纹）：决策在共享层 resolveBubbleStyle，
   // 这里只把结果映射到 DOM 的 inline style —— 设置里的「气泡样式」因此真的生效。
   const bubble = resolveBubbleStyle(bubbleStyle, { colors: palette }, tokens || {});
-  const bubbleBackground = isMedia
+  const bubbleBackground = (isMedia || isVoice)
     ? 'transparent'
     : (isUser ? bubble.userBackground : bubble.assistantBackground);
   const bubbleTextColor = isUser ? bubble.userTextColor : palette.text;
@@ -189,6 +207,7 @@ export default function MessageRow({
     '--ec-border': palette.divider,
     '--ec-link': palette.primaryMuted || palette.primary,
   };
+  const isFull = fullWidth === true && !isUser;
 
   return (
     <div
@@ -209,17 +228,18 @@ export default function MessageRow({
         <ErrorBubble message={message} palette={palette} fonts={fonts} />
       ) : (
         <div style={{
-          maxWidth: isMedia ? '76%' : '82%',
+          maxWidth: isFull ? '100%' : ((isMedia || isVoice) ? '76%' : '82%'),
+          width: isFull ? '100%' : undefined,
           minWidth: 0,
           background: bubbleBackground,
           color: bubbleTextColor,
-          border: isMedia || bubble.plain ? 'none' : (isUser ? 'none' : `1px solid ${palette.divider}`),
+          border: isMedia || isVoice || bubble.plain ? 'none' : (isUser ? 'none' : `1px solid ${palette.divider}`),
           // 圆润风格给「收角」方向感（用户右侧、助手左侧），卡片/无底纹四角一致。
           borderRadius: isUser
             ? `${bubble.bubbleRadius}px ${bubble.tailRadius}px ${bubble.bubbleRadius}px ${bubble.bubbleRadius}px`
             : `${bubble.tailRadius}px ${bubble.bubbleRadius}px ${bubble.bubbleRadius}px ${bubble.bubbleRadius}px`,
-          padding: isMedia ? 0 : `${bubble.bubblePaddingVertical}px ${bubble.bubblePaddingHorizontal}px`,
-          boxShadow: isMedia || !bubble.hasShadow ? 'none' : '0 1px 2px rgba(0,0,0,0.12)',
+          padding: (isMedia || isVoice) ? 0 : `${bubble.bubblePaddingVertical}px ${bubble.bubblePaddingHorizontal}px`,
+          boxShadow: isMedia || isVoice || !bubble.hasShadow ? 'none' : '0 1px 2px rgba(0,0,0,0.12)',
           fontSize: fonts.scaled(14),
           lineHeight: 1.65,
           wordBreak: 'break-word',
@@ -236,9 +256,11 @@ export default function MessageRow({
               {String(speakerName).trim()}
             </div>
           ) : null}
-          {!isUser ? <Reasoning text={message.reasoning} palette={palette} fonts={fonts} /> : null}
-          <Quote quoted={message.quoted} palette={palette} fonts={fonts} />
-          {isMedia ? (
+          {!isUser ? <Reasoning text={message.reasoning} palette={palette} fonts={fonts} display={thinkingDisplay} /> : null}
+          <Quote quoted={message.quoted} palette={palette} fonts={fonts} onQuoteClick={onQuoteClick} />
+          {isVoice ? (
+            <VoiceBubble message={message} isUser={isUser} palette={palette} fonts={fonts} />
+          ) : isMedia ? (
             <MediaMessage
               image={message.image}
               kind={message.kind}
@@ -246,16 +268,16 @@ export default function MessageRow({
               fonts={fonts}
               onSaveImage={onSaveImage}
             />
-          ) : kind === RENDER_KIND.HTML ? (
+          ) : effectiveKind === RENDER_KIND.HTML ? (
             <RichHtmlFrame
               html={text}
               palette={palette}
               fonts={fonts}
               onCommand={onCommand}
             />
-          ) : kind === RENDER_KIND.PENDING ? (
+          ) : effectiveKind === RENDER_KIND.PENDING ? (
             <PendingDots palette={palette} />
-          ) : kind === RENDER_KIND.MARKDOWN ? (
+          ) : effectiveKind === RENDER_KIND.MARKDOWN ? (
             <div
               className="ec-md"
               style={markdownVars}
@@ -264,10 +286,15 @@ export default function MessageRow({
           ) : (
             <div style={{ whiteSpace: 'pre-wrap' }}>{text}</div>
           )}
+          {showRoleVoice ? (
+            <div style={{ marginTop: 6 }}>
+              <VoiceBubble message={message} isUser={false} palette={palette} fonts={fonts} />
+            </div>
+          ) : null}
           {isMedia && text.trim() ? (
             <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{text}</div>
           ) : null}
-          {message.pending && !isMedia && kind !== RENDER_KIND.PENDING ? (
+          {message.pending && !isMedia && effectiveKind !== RENDER_KIND.PENDING ? (
             <span style={{ opacity: 0.65 }}> …</span>
           ) : null}
           {/* 自动配图：与手机同一套三态（loading / error+重试 / 图）。只在助手消息上出现。 */}

@@ -24,7 +24,12 @@ import {
   updateMoments,
 } from '../../../../src/storage/moments.js';
 import { flattenCommentThread } from '../../../../src/moments/commentThread.js';
-import { startCommentTask } from '../../../../src/moments/commentRunner.js';
+import {
+  getCommentingIds,
+  startCommentTask,
+  stopCommentTask,
+  subscribeCommentRunner,
+} from '../../../../src/moments/commentRunner.js';
 import { runUserMomentComments } from '../../../../src/moments/runUserMomentComments.js';
 import { runCharacterMomentReply } from '../../../../src/moments/runCharacterMomentReply.js';
 import { mediaUrl } from '../../platform/mediaUrl.js';
@@ -82,6 +87,9 @@ export default function MomentsScreen({ palette, fonts }) {
   // 每条动态的「正在回复哪条评论」（空 = 顶层评论）。与手机 MomentsView 的 replyTargets 同语义。
   const [replyTargets, setReplyTargets] = useState({});
   const [busyId, setBusyId] = useState('');
+  // 正在后台生成评论的动态（共享 commentRunner 的注册表）：用于显示进度与「停止」。
+  const [commentingIds, setCommentingIds] = useState(() => getCommentingIds());
+  useEffect(() => subscribeCommentRunner(() => setCommentingIds(getCommentingIds())), []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -103,19 +111,35 @@ export default function MomentsScreen({ palette, fonts }) {
 
   useEffect(() => { load(); }, [load]);
 
-  // 点赞/取消点赞走 updateMoments：存储层串行队列 + 读失败拒绝覆盖。
+  // 点赞/取消点赞走 updateMoments：与手机 toggleLike 同口径——同步维护 likes 条目，
+  // 否则点赞数在手机上仍是 0（此前只改 likedByUser，数据跨端不一致）。
   const toggleLike = async moment => {
     if (!moment || busyId) return;
     setBusyId(String(moment.id));
     try {
-      let nextLiked = false;
+      let nextState = null;
       await updateMoments(list => list.map(item => {
         if (!item || item.id !== moment.id) return item;
-        nextLiked = !item.likedByUser;
-        return { ...item, likedByUser: nextLiked };
+        const likes = Array.isArray(item.likes) ? item.likes : [];
+        if (item.likedByUser) {
+          nextState = { likedByUser: false, likes: likes.filter(like => like.by !== 'user') };
+        } else if (likes.some(like => like.by === 'user')) {
+          nextState = { likedByUser: true, likes };
+        } else {
+          nextState = {
+            likedByUser: true,
+            likes: [...likes, {
+              id: `user-${Date.now()}`,
+              by: 'user',
+              name: t('moments.default.userName'),
+              createdAt: Date.now(),
+            }],
+          };
+        }
+        return { ...item, ...nextState };
       }));
       setMoments(current => current.map(item => (
-        item && item.id === moment.id ? { ...item, likedByUser: nextLiked } : item
+        item && item.id === moment.id && nextState ? { ...item, ...nextState } : item
       )));
     } catch (error) {
       Alert.alert(t('moments.alert.saveFailed.title'), t('moments.alert.saveFailed.bodyReadFailed'));
@@ -347,6 +371,22 @@ export default function MomentsScreen({ palette, fonts }) {
               </div>
             </div>
 
+            {commentingIds.has(moment.id) ? (
+              <Row>
+                <span style={{ fontSize: fonts.scaled(10), color: palette.textMuted }}>
+                  {moment.authorType === 'user'
+                    ? t('moments.replying.commenting')
+                    : t('moments.replying.character', { name: moment.characterName || t('moments.default.characterName') })}
+                </span>
+                <Button
+                  label={t('moments.replying.stop')}
+                  onClick={() => stopCommentTask(moment.id)}
+                  palette={palette}
+                  fonts={fonts}
+                />
+              </Row>
+            ) : null}
+
             {comments.length > 0 ? (
               <div style={{
                 background: palette.surfaceAlt,
@@ -383,27 +423,25 @@ export default function MomentsScreen({ palette, fonts }) {
                         </span>
                       ) : null}
                       <span style={{ color: palette.text }}>: {String(comment.text || '')}</span>
-                      {/* 回复只能对着角色评论（用户回复自己没意义，也与手机的判定一致）。 */}
-                      {!isReply && comment.by === 'character' ? (
-                        <button
-                          type="button"
-                          onClick={() => setReplyTargets(current => ({
-                            ...current,
-                            [moment.id]: current[moment.id] === String(comment.id) ? null : String(comment.id),
-                          }))}
-                          style={{
-                            marginLeft: 6,
-                            background: 'transparent',
-                            border: 'none',
-                            color: palette.textMuted,
-                            cursor: 'pointer',
-                            fontSize: fonts.scaled(10),
-                            textDecoration: 'underline',
-                          }}
-                        >
-                          {t('moments.comment.replyPlaceholder').replace('…', '')}
-                        </button>
-                      ) : null}
+                      {/* 回复任意评论（与手机一致）：点一下把输入框变成对该评论的回复。 */}
+                      <button
+                        type="button"
+                        onClick={() => setReplyTargets(current => ({
+                          ...current,
+                          [moment.id]: current[moment.id] === String(comment.id) ? null : String(comment.id),
+                        }))}
+                        style={{
+                          marginLeft: 6,
+                          background: 'transparent',
+                          border: 'none',
+                          color: palette.textMuted,
+                          cursor: 'pointer',
+                          fontSize: fonts.scaled(10),
+                          textDecoration: 'underline',
+                        }}
+                      >
+                        {t('moments.comment.replyPlaceholder').replace('…', '')}
+                      </button>
                     </div>
                   );
                 })}

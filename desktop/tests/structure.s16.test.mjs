@@ -154,8 +154,9 @@ test('后台运行提示条：读应用级登记表，且只列非当前会话',
   assert.ok(bar.includes('sessionRuns.cancel'), '缺停止后台运行');
   // 当前会话不重复显示（由输入区的停止键体现，与手机同口径）。
   assert.ok(bar.includes('!== String(activeSessionId'), '未过滤当前会话');
-  // 宿主必须真的能切过去（不是空实现）。
-  assert.ok(PANE.includes('chat.switchSession(sessionId)'), '「切过去」未接会话切换');
+  // 宿主必须真的能切过去（不是空实现）。提示条外壳已外提到 DesktopRunningNotice。
+  const running = read(DESKTOP, 'src', 'chat', 'DesktopRunningNotice.jsx');
+  assert.ok(running.includes('chat.switchSession(sessionId)'), '「切过去」未接会话切换');
 });
 
 test('群聊成员增删：勾选即写回，且上限来自共享常量', () => {

@@ -8,6 +8,7 @@ import { Button } from '../settings/ui.jsx';
 export default function MessageSelectionBar({
   selection,
   isSending,
+  onForgeCard = null,
   palette,
   fonts,
 }) {
@@ -44,6 +45,15 @@ export default function MessageSelectionBar({
         disabled={selection.allIds.length === 0}
       />
       <span style={{ flex: 1 }} />
+      {typeof onForgeCard === 'function' ? (
+        <Button
+          label={t('chat.topBar.selection.forgeCard')}
+          onClick={onForgeCard}
+          palette={palette}
+          fonts={fonts}
+          disabled={selection.selectedCount === 0 || isSending}
+        />
+      ) : null}
       <Button
         label={t('common.delete')}
         onClick={selection.removeSelected}

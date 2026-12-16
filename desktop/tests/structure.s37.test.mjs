@@ -207,16 +207,17 @@ test('待补 12：音乐切片与打点自动评论（共享 audioClip / trigger
   assert.ok(/decodeAudioData/.test(hook), '应用 AudioContext 解码');
   const screen = read('src', 'extension', 'screens', 'MusicScreen.jsx');
   assert.ok(screen.includes('music.player.mark'), '应有打点按钮');
-  assert.ok(screen.includes('triggerPositionMs'), '打点应传给评论面板');
+  assert.ok(screen.includes('autoRequest'), '打点/开播应自动驱动评论面板');
   const panel = read('src', 'extension', 'screens', 'RoleCommentPanel.jsx');
-  assert.ok(panel.includes('triggerPositionMs'), '评论面板应接受打点位置');
-  assert.ok(panel.includes('onTriggerConsumed'), '触发后应清掉避免重复');
+  assert.ok(panel.includes('request'), '评论面板应接受自动请求');
+  assert.ok(panel.includes('clipAudio'), '评论面板应接音频切片');
+  assert.ok(panel.includes('buildOpeningCommentPrompt'), '应有开播自动开场评论');
 });
 
-test('待补 13：DOCX 导入（主进程解 zip + 共享纯函数抽文本）', () => {
-  const pure = readRoot('src', 'books', 'docxText.js');
-  assert.ok(pure.includes('extractDocxText'), '应有纯函数抽文本');
-  assert.ok(pure.includes('decodeXmlEntities'), '应解码 XML 实体');
+test('待补 13：DOCX 导入（与手机同一份共享 extractPlainText：txt/md/docx/html + 编码识别）', () => {
+  const pure = readRoot('src', 'books', 'extractText.js');
+  assert.ok(pure.includes('extractPlainText'), '应有共享纯函数抽文本');
+  assert.ok(pure.includes('decodeXmlEntities') || pure.includes('extractDocx'), '应处理 docx 解包/实体');
   const ipc = read('electron', 'ipc', 'docx.js');
   assert.ok(ipc.includes('inflateRawSync'), '应在主进程解压（zlib 只在主进程）');
   assert.ok(ipc.includes('MAX_DOCX_BYTES'), '应有大小上限');
@@ -229,10 +230,10 @@ test('待补 13：DOCX 导入（主进程解 zip + 共享纯函数抽文本）',
   const preload = read('electron', 'preload.cjs');
   assert.ok(preload.includes('docxXml'), 'bridge 应暴露 docxXml');
   const books = read('src', 'extension', 'screens', 'BooksScreen.jsx');
-  assert.ok(books.includes('docxXml'), '导入流程应调用 docxXml');
-  assert.ok(books.includes('extractDocxText'), '正文抽取应在渲染层用共享纯函数');
-  // 存成 txt，复用既有阅读链路。
-  assert.ok(/storedExt = plain \? ext : 'txt'/.test(books), 'docx 应存成 txt');
+  assert.ok(books.includes("media.pick('book')"), '导入流程应走支持 docx 的书籍选择 kind');
+  assert.ok(books.includes('extractPlainText'), '正文抽取应复用共享 extractPlainText');
+  assert.ok(books.includes('buildChapterList'), '导入后应先建目录（与手机同口径）');
+  assert.ok(books.includes('.txt'), 'docx 应存成 txt，复用既有阅读链路');
 });
 
 test('待补 14：制卡单字段头像/背景重生成（共享 generateImage）', () => {

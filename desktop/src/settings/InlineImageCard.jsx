@@ -11,7 +11,9 @@
 import { useEffect, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
+import { detectImageProvider } from '../../../src/imageGen/index.js';
 import { IMAGE_PROVIDERS, getImageProvider } from '../../../src/imageGen/providers.js';
+import { getApiConfigs } from '../../../src/storage/apiConfigs.js';
 import { INLINE_IMAGE_POSITIONS } from '../../../src/imageGen/inlineImagePrompt.js';
 import { getImageGenSettings } from '../../../src/storage/settings/imageGen.js';
 import {
@@ -22,7 +24,7 @@ import {
 } from '../../../src/storage/settings/chatOptions.js';
 import { normalizeStickerChance, normalizeStickerPosition } from '../../../src/chat/stickerPolicy.js';
 import { Alert } from '../platform/alert.js';
-import { Card, Field, Row, Select, TextInput, Toggle } from './ui.jsx';
+import { Button, Card, Field, Row, Select, TextInput, Toggle } from './ui.jsx';
 
 // 与手机 STICKER_CHANCE_OPTIONS 同档位。
 const STICKER_CHANCES = ['0', '0.25', '0.5', '0.75', '1'];
@@ -37,6 +39,8 @@ export default function InlineImageCard({ palette, fonts }) {
   // 聊天页的 hook 在切回聊天时会重新读（useDesktopInlineImage 的 reload），
   // 所以这里写完不需要通知它。
   const [settings, setSettings] = useState(null);
+  const [apiConfigs, setApiConfigs] = useState([]);
+  const [testing, setTesting] = useState(false);
 
   // 已配置的供应商（决定能否开启：没配的生图服务开了也只会失败）。
   useEffect(() => {
@@ -45,14 +49,50 @@ export default function InlineImageCard({ palette, fonts }) {
       getImageGenSettings().catch(() => ({ providers: {} })),
       getChatOptions().catch(() => null),
       getInlineImageSettings().catch(() => null),
-    ]).then(([gen, chat, inline]) => {
+      getApiConfigs().catch(() => ({ configs: [] })),
+    ]).then(([gen, chat, inline, api]) => {
       if (cancelled) return;
       setConfigured((gen && gen.providers) || {});
       setOptions(chat || null);
       setSettings(inline || null);
+      setApiConfigs(Array.isArray(api.configs) ? api.configs : []);
     });
     return () => { cancelled = true; };
   }, []);
+
+  const testProvider = async () => {
+    if (!activeProvider || testing) return;
+    setTesting(true);
+    try {
+      const conf = configured[activeProvider.id] || {};
+      const model = String(conf.model || activeProvider.defaultModel || '').split(/[\n,]/)[0].trim();
+      const result = await detectImageProvider({
+        provider: activeProvider,
+        config: {
+          baseUrl: String(conf.baseUrl || activeProvider.baseUrl || '').trim(),
+          apiKey: String(conf.apiKey || '').trim(),
+          model,
+        },
+        model,
+      });
+      if (result && result.ok) {
+        Alert.alert(
+          t('settings.inlineImage.detectOk.title'),
+          result.modelFound === false
+            ? t('settings.inlineImage.detectOk.modelMaybeWrong', { message: result.message })
+            : result.message
+        );
+      } else if (result && result.needsProbe) {
+        Alert.alert(t('settings.inlineImage.probeUnavailable.title'), t('settings.inlineImage.probeUnavailable.body'));
+      } else {
+        Alert.alert(t('settings.inlineImage.detectFail.title'), (result && result.error) || t('settings.inlineImage.detectFail.fallback'));
+      }
+    } catch (error) {
+      Alert.alert(t('settings.inlineImage.detectFail.title'), (error && error.message) || t('settings.inlineImage.detectFail.fallback'));
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const persist = async patch => {
     if (busy) return;
@@ -139,14 +179,25 @@ export default function InlineImageCard({ palette, fonts }) {
       </Field>
 
       {activeProvider ? (
-        <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint, lineHeight: 1.6 }}>
-          {activeConfigured
-            ? t('settings.inlineImage.metaConfigured', {
-              model: String((configured[activeProvider.id] || {}).model || activeProvider.defaultModel || '')
-                .split(/[\n,]/)[0] || t('settings.inlineImage.defaultModel'),
-            })
-            : t('settings.inlineImage.metaNotConfigured')}
-        </div>
+        <>
+          <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint, lineHeight: 1.6 }}>
+            {activeConfigured
+              ? t('settings.inlineImage.metaConfigured', {
+                model: String((configured[activeProvider.id] || {}).model || activeProvider.defaultModel || '')
+                  .split(/[\n,]/)[0] || t('settings.inlineImage.defaultModel'),
+              })
+              : t('settings.inlineImage.metaNotConfigured')}
+          </div>
+          <Row>
+            <Button
+              label={testing ? t('common.detecting') : t('settings.inlineImage.test')}
+              onClick={testProvider}
+              palette={palette}
+              fonts={fonts}
+              disabled={testing || busy}
+            />
+          </Row>
+        </>
       ) : null}
 
       <Field label={t('settings.inlineImage.positionLabel')} palette={palette} fonts={fonts}>
@@ -204,6 +255,24 @@ export default function InlineImageCard({ palette, fonts }) {
       <div style={{ fontSize: fonts.scaled(10), color: palette.textFaint, lineHeight: 1.6 }}>
         {t('settings.inlineImage.enhanceHint')}
       </div>
+      {settings && settings.enhance === true ? (
+        <Field label={t('settings.inlineImage.enhanceApi')} palette={palette} fonts={fonts}>
+          <Select
+            value={String(settings.enhanceConfigId || '')}
+            options={[
+              { value: '', label: t('settings.inlineImage.enhanceApiDefault') },
+              ...apiConfigs.map(item => ({
+                value: String(item.id),
+                label: item.name || t('settings.api.unnamed'),
+              })),
+            ]}
+            onChange={value => persist({ enhanceConfigId: value })}
+            palette={palette}
+            fonts={fonts}
+            disabled={busy}
+          />
+        </Field>
+      ) : null}
 
       {/* ---- 表情包：概率与相对文字的位置（与手机同档位） ---- */}
       <div style={{ borderTop: `1px solid ${palette.divider}`, paddingTop: 10, marginTop: 4 }}>

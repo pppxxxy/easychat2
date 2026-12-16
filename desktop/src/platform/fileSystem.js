@@ -21,7 +21,7 @@ export function createFileSystem(bridge) {
     copyAsync: async ({ from, to }) => fs.copy(from, to),
     moveAsync: async ({ from, to }) => fs.move(from, to),
     deleteAsync: async (uri, options) => fs.delete(uri, !(options && options.idempotent === false)),
-    downloadAsync: async (url, to) => fs.download(url, to),
+    downloadAsync: async (url, to, options) => fs.download(url, to, options),
     getFreeDiskStorageAsync: async () => fs.freeSpace(),
     // types 是 expo 的类型命名空间载体（运行时无意义），保留空对象以兼容 import 形状。
     types: Object.freeze({}),

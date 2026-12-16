@@ -17,6 +17,7 @@ import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import {
   PIN_MAX_LENGTH,
   PIN_MIN_LENGTH,
+  getCharacterLockHint,
   getCharacterLocks,
   removeCharacterLock,
   setCharacterLock,
@@ -111,6 +112,36 @@ export default function CharacterLockCard({ palette, fonts }) {
           },
         },
       ]
+    );
+  };
+
+  // 「忘了密码」入口：与手机 showLockHint 同口径——查看自己写的提示，可移除。
+  const showHint = async character => {
+    if (!character || !character.id) return;
+    const name = character.name || '';
+    let value = '';
+    try {
+      value = await getCharacterLockHint(character.id);
+    } catch (error) {
+      value = '';
+    }
+    const buttons = [];
+    if (value) {
+      buttons.push({
+        text: t('settings.security.hint.remove'),
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await setCharacterLockHint(character.id, '');
+          } catch (error) {}
+        },
+      });
+    }
+    buttons.push({ text: t('common.confirm') });
+    Alert.alert(
+      t('settings.security.hint.title', { name }),
+      value || t('settings.security.hint.empty'),
+      buttons
     );
   };
 
@@ -300,14 +331,23 @@ export default function CharacterLockCard({ palette, fonts }) {
                 {locked ? t('settings.security.locked') : t('settings.security.unlocked')}
               </span>
               {locked ? (
-                <Button
-                  label={t('settings.security.removeLockConfirm')}
-                  onClick={() => remove(character)}
-                  palette={palette}
-                  fonts={fonts}
-                  tone={palette.danger || '#ff5a5f'}
-                  disabled={busyId === character.id}
-                />
+                <>
+                  <Button
+                    label={t('settings.security.hint.show', { name: character.name || '' })}
+                    onClick={() => { showHint(character).catch(() => {}); }}
+                    palette={palette}
+                    fonts={fonts}
+                    disabled={busyId === character.id}
+                  />
+                  <Button
+                    label={t('settings.security.removeLockConfirm')}
+                    onClick={() => remove(character)}
+                    palette={palette}
+                    fonts={fonts}
+                    tone={palette.danger || '#ff5a5f'}
+                    disabled={busyId === character.id}
+                  />
+                </>
               ) : selecting ? null : (
                 <Button
                   label={t('settings.security.appLockPrompt')}

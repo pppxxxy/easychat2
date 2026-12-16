@@ -3,7 +3,7 @@
 // 与 Android 的关系：编排逻辑（exportBackup/importBackup/readBackupText/角色卡解析）
 // 全部复用共享层；这里只做桌面交互——原生对话框在 services.js 里经 IPC 完成。
 import useDialog from '../provider/useDialog.js';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import { Alert } from '../platform/alert.js';
@@ -58,6 +58,7 @@ export default function BackupPanel({ open, onClose, palette, fonts, app }) {
   const [busy, setBusy] = useState('');
   const [status, setStatus] = useState('');
   const [statusError, setStatusError] = useState(false);
+  const exportControllerRef = useRef(null);
 
   const dialog = useDialog({ open, onClose });
   if (!open) return null;
@@ -87,10 +88,13 @@ export default function BackupPanel({ open, onClose, palette, fonts, app }) {
     setBusy('export');
     setStatusError(false);
     setStatus(t('backup.progress.starting'));
+    const controller = new AbortController();
+    exportControllerRef.current = controller;
     try {
       const result = await exportBackupToFile({
         mode,
         includeSecrets,
+        signal: controller.signal,
         onProgress: progress => setStatus(describeExport(progress, t)),
       });
       if (result.canceled) {
@@ -119,10 +123,16 @@ export default function BackupPanel({ open, onClose, palette, fonts, app }) {
       }
       setStatus('');
     } catch (error) {
+      if ((error && error.name === 'AbortError') || controller.signal.aborted) {
+        // 用户点了「取消导出」：不算失败，不弹错误框。
+        setStatus('');
+        return;
+      }
       setStatusError(true);
       setStatus(String((error && error.message) || ''));
       Alert.alert(t('backup.alert.exportFailed.title'), t('backup.alert.exportFailed.body'));
     } finally {
+      if (exportControllerRef.current === controller) exportControllerRef.current = null;
       setBusy('');
     }
   };
@@ -142,6 +152,8 @@ export default function BackupPanel({ open, onClose, palette, fonts, app }) {
         return;
       }
       await app.refreshAppData().catch(() => {});
+      // 恢复备份可能改了主题/字号/配色：立刻重新应用外观（与手机 reloadAppearance 同口径）。
+      if (typeof app.reloadAppearance === 'function') await app.reloadAppearance().catch(() => {});
       const summary = result.result;
       Alert.alert(
         t('backup.alert.importDone.title'),
@@ -327,6 +339,7 @@ export default function BackupPanel({ open, onClose, palette, fonts, app }) {
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             {button(busy === 'export' ? t('backup.progress.ratio') : t('backup.export'), runExport, { primary: true })}
+            {busy === 'export' ? button(t('backup.cancelExport'), () => { exportControllerRef.current?.abort(); }) : null}
           </div>
         </Section>
 

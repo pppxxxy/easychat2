@@ -546,6 +546,7 @@ export const settings = {
   'settings.capability.profileHint': '识别到 {family} 家族：未声明上下文窗口时按 {window} 估算（可在下面填数字覆盖）。',
   'settings.capability.thinking': '支持思考（推理模型）',
   'settings.capability.thinkingField': '思考参数字段名',
+  'settings.capability.thinkingFormat': '思考取值格式',
   'settings.capability.vision': '支持识图（多模态模型）',
   'settings.capability.video': '支持视频（聊天视频附件 / 悬浮窗帧序列观屏）',
   'settings.capability.audio': '支持语音识别（音频兜底发送）',

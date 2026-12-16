@@ -10,9 +10,12 @@
 // 喂给 <audio src>，不需要额外 IPC。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useApp } from '../../../../src/context/AppContext.js';
 import { useTranslation } from '../../../../src/i18n/I18nContext.js';
 import { deleteMusicItems, getMusicItems, saveMusicItem, saveMusicDuration } from '../../../../src/music/library.js';
 import { MUSIC_DIR_NAME, normalizeMusicItem } from '../../../../src/music/library.js';
+import { deleteMusicCommentsForSongs } from '../../../../src/music/comments.js';
+import { purgeSongsFromPlaylists } from '../../../../src/music/playlists.js';
 import { markMediaWrite } from '../../../../src/storage/mediaProtection.js';
 import { Alert } from '../../platform/alert.js';
 import { getBridge } from '../../platform/bridge.js';
@@ -42,8 +45,9 @@ function formatDuration(ms) {
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
-export default function MusicScreen({ palette, fonts }) {
+export default function MusicScreen({ palette, fonts, onOpenChat = null }) {
   const { t } = useTranslation();
+  const { ensureCharacterSession, setPendingQuote, switchSession } = useApp();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -63,16 +67,75 @@ export default function MusicScreen({ palette, fonts }) {
   // 切片 + 自动评论：判定全在共享层（triggers.js / commentPrompts.js），
   // 桌面只需把播放进度接上去（手机走隐藏 WebView，桌面直接 AudioContext）。
   const clips = useDesktopMusicClips({
-    onTriggerFired: (crossed, positionMs) => {
+    onTriggerFired: crossed => {
       // 打点被播到：把这一批打点交给当前曲目的评论面板去生成评论。
-      setFiredTriggers({ songId: playerRef.current ? playerRef.current.playingId : '', crossed, positionMs });
+      const first = Array.isArray(crossed) ? crossed[0] : null;
+      if (first) {
+        setAutoRequest({
+          seq: (autoSeqRef.current += 1),
+          songId: playerRef.current ? playerRef.current.playingId : '',
+          kind: 'trigger',
+          atMs: Number(first.atMs) || 0,
+          note: String(first.note || ''),
+        });
+      }
     },
   });
-  const [firedTriggers, setFiredTriggers] = useState(null);
+  // 自动请求（开播开场白 / 播到打点）：交给 RoleCommentPanel 的 request prop。
+  const [autoRequest, setAutoRequest] = useState(null);
+  const autoSeqRef = useRef(0);
+  const openingDoneRef = useRef('');
   const audioRef = player.audioRef;
   const playingId = player.playingId;
   const playerRef = useRef(null);
   playerRef.current = player;
+
+  // 开播自动开场评论：每首歌首次播放时触发一次（与手机 openingDoneRef 同口径）。
+  useEffect(() => {
+    if (!playingId) return;
+    if (openingDoneRef.current === playingId) return;
+    openingDoneRef.current = playingId;
+    setAutoRequest({
+      seq: (autoSeqRef.current += 1),
+      songId: playingId,
+      kind: 'opening',
+      atMs: 0,
+      note: '',
+    });
+  }, [playingId]);
+
+  // 接话：切到该角色当前会话并把评论作为引用带入输入区（与手机 handleQuoteComment 同口径）。
+  const handleQuoteComment = async comment => {
+    if (!comment || !comment.characterId) return;
+    try {
+      const session = await ensureCharacterSession(comment.characterId);
+      if (!session || !session.id) throw new Error('no-session');
+      setPendingQuote({
+        sessionId: session.id,
+        payload: {
+          id: '',
+          name: comment.characterName || t('common.characterFallback'),
+          role: 'assistant',
+          text: comment.text,
+        },
+      });
+      if (typeof switchSession === 'function') await switchSession(session.id).catch(() => {});
+      if (typeof onOpenChat === 'function') onOpenChat();
+    } catch (error) {
+      Alert.alert(t('music.comments.quoteFailed.title'), t('music.comments.quoteFailed.body'));
+    }
+  };
+
+  const removeTriggerById = triggerId => {
+    const current = items.find(entry => entry.id === playingId);
+    if (!current) return;
+    const next = (Array.isArray(current.triggers) ? current.triggers : []).filter(item => item.id !== triggerId);
+    saveMusicTriggers(playingId, next)
+      .then(saved => {
+        setItems(list => list.map(entry => (entry.id === playingId ? { ...entry, triggers: (saved && saved.triggers) || next } : entry)));
+      })
+      .catch(() => {});
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -134,6 +197,10 @@ export default function MusicScreen({ palette, fonts }) {
             // 删掉正在播的那首：先停播，再删（否则 audio 会继续读已删文件）。
             if (playingId === item.id) player.pause();
             await deleteMusicItems([item.id]);
+            // 与手机 handleDelete 同口径：评论、歌单引用、音频文件一并清理。
+            deleteMusicCommentsForSongs([item.id]).catch(() => {});
+            purgeSongsFromPlaylists([item.id]).catch(() => {});
+            if (item.uri) getBridge().fs.delete(item.uri, true).catch(() => {});
             await load();
           } catch (error) {
             Alert.alert(t('settings.api.saved.title'), t('common.error.storageOrPermission'));
@@ -161,6 +228,7 @@ export default function MusicScreen({ palette, fonts }) {
     () => (Array.isArray(visibleItems) && visibleItems.length > 0 ? visibleItems : items),
     [visibleItems, items]
   );
+  const playingItem = items.find(entry => entry.id === playingId) || null;
 
   return (
     <div style={{ flex: 1, overflow: 'auto', padding: 16, minWidth: 0 }}>
@@ -256,12 +324,14 @@ export default function MusicScreen({ palette, fonts }) {
             onClick={() => {
               const node = audioRef.current;
               if (!node || !playingId) return;
-              const positionMs = Math.round((Number(node.currentTime) || 0) * 1000);
+              const atMs = Math.round((Number(node.currentTime) || 0) * 1000);
               const target = items.find(entry => entry.id === playingId);
               if (!target) return;
+              // 共享 normalizeTriggers 的字段口径是 atMs（不是 positionMs）；
+              // 同刻打点去重，避免同一秒叠出两条评论。
               const next = [
-                ...(Array.isArray(target.triggers) ? target.triggers : []),
-                { id: makeTriggerId(), positionMs, note: '' },
+                ...(Array.isArray(target.triggers) ? target.triggers : []).filter(item => item.atMs !== atMs),
+                { id: makeTriggerId(), atMs, note: '' },
               ];
               saveMusicTriggers(playingId, next)
                 .then(saved => {
@@ -270,7 +340,6 @@ export default function MusicScreen({ palette, fonts }) {
                   )));
                 })
                 .catch(() => {});
-
             }}
             palette={palette}
             fonts={fonts}
@@ -290,6 +359,37 @@ export default function MusicScreen({ palette, fonts }) {
           aria-label={t('music.a11y.progressBar')}
           style={{ width: '100%', marginTop: 4 }}
         />
+        {/* 时间轴打点：点时间跳过去，× 删除（与手机 trigger chips 同口径）。 */}
+        {playingItem && Array.isArray(playingItem.triggers) && playingItem.triggers.length > 0 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6 }}>
+            <span style={{ fontSize: fonts.scaled(10), color: palette.textFaint }}>{t('music.triggers.hint')}</span>
+            <Row>
+              {playingItem.triggers.map(trigger => (
+                <span key={trigger.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <Button
+                    label={formatClock((Number(trigger.atMs) || 0) / 1000)}
+                    onClick={() => {
+                      const node = audioRef.current;
+                      if (node) node.currentTime = (Number(trigger.atMs) || 0) / 1000;
+                    }}
+                    palette={palette}
+                    fonts={fonts}
+                  />
+                  {trigger.note ? (
+                    <span style={{ fontSize: fonts.scaled(10), color: palette.textMuted }}>{trigger.note}</span>
+                  ) : null}
+                  <Button
+                    label="×"
+                    onClick={() => removeTriggerById(trigger.id)}
+                    palette={palette}
+                    fonts={fonts}
+                    tone={palette.danger || '#ff5a5f'}
+                  />
+                </span>
+              ))}
+            </Row>
+          </div>
+        ) : null}
       </Card>
 
       {shownItems.length === 0 && !loading ? (
@@ -332,13 +432,10 @@ export default function MusicScreen({ palette, fonts }) {
               target={item}
               palette={palette}
               fonts={fonts}
-              // 打点被播到时把位置传进去，面板据此自动生成评论（与手机同一语义）。
-              triggerPositionMs={
-                firedTriggers && firedTriggers.songId === item.id && firedTriggers.crossed.length > 0
-                  ? firedTriggers.crossed[0].positionMs
-                  : null
-              }
-              onTriggerConsumed={() => setFiredTriggers(null)}
+              clipAudio={clips.clip}
+              positionMs={playingId === item.id ? Math.round((Number(player.position) || 0) * 1000) : 0}
+              request={autoRequest && autoRequest.songId === item.id ? autoRequest : null}
+              onQuoteComment={handleQuoteComment}
             />
           ) : null}
         </Card>

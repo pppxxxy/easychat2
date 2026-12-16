@@ -23,6 +23,13 @@ import {
   normalizeProactiveWindowMinutes,
   saveProactiveSettings,
 } from '../../../../src/storage/moments.js';
+import {
+  PROACTIVE_WINDOW_OPTIONS,
+  buildStyleRows,
+  effectivePercent,
+  formatWindowRange,
+  styleRowsToStyles,
+} from '../../../../src/proactive/proactiveStyleModel.js';
 import { Alert } from '../../platform/alert.js';
 import { Button, Card, Field, Row, Select, TextInput, Toggle } from '../../settings/ui.jsx';
 
@@ -312,53 +319,92 @@ export default function ProactiveScreen({ palette, fonts }) {
             </Field>
           </Row>
 
+          {/* 随机时段 + 风格权重表：判定与换算全在共享 proactiveStyleModel
+              （buildStyleRows / styleRowsToStyles / formatWindowRange），与手机同一份。 */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: fonts.scaled(12), color: palette.textMuted }}>{t('proactive.weight.label')}</span>
-            {(Array.isArray(slot.styles) ? slot.styles : []).map((style, styleIndex) => (
-              <Row key={`${slot.slotId}-style-${styleIndex}`}>
-                <Select
-                  value={style.messageType}
-                  options={PROACTIVE_MESSAGE_TYPES.map(type => ({ value: type, label: t(TYPE_LABELS[type] || 'proactive.type.default') }))}
-                  onChange={value => patchSlot(index, {
-                    styles: slot.styles.map((item, position) => (
-                      position === styleIndex ? { ...item, messageType: value } : item
-                    )),
-                  })}
+            <span style={{ fontSize: fonts.scaled(12), color: palette.textMuted }}>
+              {t('proactive.window.label')}
+            </span>
+            <Row>
+              {PROACTIVE_WINDOW_OPTIONS.map(option => (
+                <Button
+                  key={option}
+                  label={option === 0
+                    ? t('proactive.window.off')
+                    : t('proactive.window.minutes', { count: option })}
+                  onClick={() => patchSlot(index, { windowMinutes: option })}
                   palette={palette}
                   fonts={fonts}
+                  primary={(Number(slot.windowMinutes) || 0) === option}
                 />
-                <div style={{ width: 84 }}>
-                  <TextInput
-                    value={String(style.weight)}
-                    onChange={value => {
-                      const parsed = Number(value);
-                      if (!Number.isFinite(parsed) || parsed < 0) return;
-                      patchSlot(index, {
-                        styles: slot.styles.map((item, position) => (
-                          position === styleIndex ? { ...item, weight: parsed } : item
-                        )),
-                      });
-                    }}
-                    type="number"
-                    palette={palette}
-                    fonts={fonts}
-                  />
-                </div>
-              </Row>
-            ))}
-            {slot.styles.some(item => item.messageType === 'CUSTOM') ? (
-              <TextInput
-                value={String((slot.styles.find(item => item.messageType === 'CUSTOM') || {}).customPrompt || '')}
-                onChange={value => patchSlot(index, {
-                  styles: slot.styles.map(item => (
-                    item.messageType === 'CUSTOM' ? { ...item, customPrompt: value } : item
-                  )),
-                })}
-                placeholder={t('proactive.customPrompt.placeholder')}
-                palette={palette}
-                fonts={fonts}
-              />
-            ) : null}
+              ))}
+            </Row>
+            {(() => {
+              const range = formatWindowRange(slot.hour, slot.minute, slot.windowMinutes);
+              return (
+                <span style={{ fontSize: fonts.scaled(10), color: palette.textFaint, lineHeight: 1.6 }}>
+                  {range
+                    ? t(range.nextDay ? 'proactive.window.hintNextDay' : 'proactive.window.hint', {
+                      start: range.start,
+                      end: range.end,
+                    })
+                    : t('proactive.window.hintOff')}
+                </span>
+              );
+            })()}
+            <span style={{ fontSize: fonts.scaled(12), color: palette.textMuted }}>
+              {t('proactive.weight.label')}
+            </span>
+            {(() => {
+              const rows = buildStyleRows(slot, PROACTIVE_MESSAGE_TYPES);
+              const activeTotal = rows.reduce((sum, row) => sum + row.percent, 0);
+              const labelOf = type => t(TYPE_LABELS[type] || 'proactive.type.default');
+              const emit = nextRows => patchSlot(index, { styles: styleRowsToStyles(nextRows) });
+              return (
+                <>
+                  {rows.map(row => (
+                    <div key={`${slot.slotId}-style-${row.type}`} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <Row>
+                        <span style={{ width: 96, fontSize: fonts.scaled(12), color: palette.text }}>
+                          {labelOf(row.type)}
+                        </span>
+                        <div style={{ width: 72 }}>
+                          <TextInput
+                            value={String(row.percent)}
+                            onChange={value => {
+                              const digits = String(value).replace(/[^0-9]/g, '');
+                              const parsed = Math.trunc(Number(digits));
+                              const percent = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 0), 100) : 0;
+                              emit(rows.map(item => (item.type === row.type ? { ...item, percent } : item)));
+                            }}
+                            type="number"
+                            palette={palette}
+                            fonts={fonts}
+                          />
+                        </div>
+                        <span style={{ fontSize: fonts.scaled(10), color: palette.textFaint }}>
+                          {t('proactive.weight.effective', { percent: effectivePercent(row.percent, activeTotal) })}
+                        </span>
+                      </Row>
+                      {row.type === 'CUSTOM' && row.percent > 0 ? (
+                        <TextInput
+                          value={row.customPrompt}
+                          onChange={value => emit(rows.map(item => (
+                            item.type === row.type ? { ...item, customPrompt: value } : item
+                          )))}
+                          placeholder={t('proactive.customPrompt.placeholder')}
+                          palette={palette}
+                          fonts={fonts}
+                        />
+                      ) : null}
+                    </div>
+                  ))}
+                  <span style={{ fontSize: fonts.scaled(10), color: palette.textFaint, lineHeight: 1.6 }}>
+                    {activeTotal > 0 ? t('proactive.weight.hint') : t('proactive.weight.hintAllZero')}
+                  </span>
+                </>
+              );
+            })()}
           </div>
 
           <Row>

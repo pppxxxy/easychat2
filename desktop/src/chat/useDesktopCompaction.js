@@ -27,10 +27,10 @@ export default function useDesktopCompaction({ setMessages, messagesRef, charact
   const usageRef = useRef(usage);
   usageRef.current = usage;
 
-  const compact = useCallback(async ({ focus = '' } = {}) => {
+  const compact = useCallback(async ({ focus = '', silent = false } = {}) => {
     // 防重入：检查 + 占位在任何 await 之前成对完成（与 Android 同一条纪律）。
     if (busyRef.current) {
-      Alert.alert(tRef.current('chat.compact.busy.title'), tRef.current('chat.compact.busy.body'));
+      if (!silent) Alert.alert(tRef.current('chat.compact.busy.title'), tRef.current('chat.compact.busy.body'));
       return { ok: false, reason: 'busy' };
     }
     busyRef.current = true;
@@ -39,18 +39,18 @@ export default function useDesktopCompaction({ setMessages, messagesRef, charact
       const list = Array.isArray(messagesRef.current) ? messagesRef.current : [];
       const meaningful = countCompactionMessages(list);
       if (meaningful < COMPACTION_MIN_MESSAGES) {
-        Alert.alert(tRef.current('chat.settings.compactTitle'), tRef.current('chat.settings.compactTooShort'));
+        if (!silent) Alert.alert(tRef.current('chat.settings.compactTitle'), tRef.current('chat.settings.compactTooShort'));
         return { ok: false, reason: 'too-short' };
       }
       const resolved = await resolveCompactionFocus({ characterId, focus });
       if (resolved.blocked.length > 0) {
-        Alert.alert(tRef.current('chat.hooks.blocked.title'), resolved.blocked.join('\n'));
+        if (!silent) Alert.alert(tRef.current('chat.hooks.blocked.title'), resolved.blocked.join('\n'));
         return { ok: false, reason: 'hook-blocked' };
       }
       const { configs, activeId } = await getCharacterApiConfigs(characterId);
       const config = configs.find(item => item.id === activeId) || configs[0];
       if (!config) {
-        Alert.alert(tRef.current('chat.settings.compactTitle'), tRef.current('chat.settings.compactFail'));
+        if (!silent) Alert.alert(tRef.current('chat.settings.compactTitle'), tRef.current('chat.settings.compactFail'));
         return { ok: false, reason: 'no-config' };
       }
       const compacted = await runSessionCompaction({
@@ -67,22 +67,24 @@ export default function useDesktopCompaction({ setMessages, messagesRef, charact
         }),
       });
       if (!compacted.ok) {
-        Alert.alert(tRef.current('chat.settings.compactTitle'), tRef.current('chat.settings.compactFail'));
+        if (!silent) Alert.alert(tRef.current('chat.settings.compactTitle'), tRef.current('chat.settings.compactFail'));
         return { ok: false, reason: compacted.reason };
       }
       // useSessionMessages 会把替换后的数组串行落盘。
       setMessages(compacted.messages);
-      Alert.alert(tRef.current('chat.settings.compactTitle'), tRef.current('chat.settings.compactDone', {
-        before: meaningful,
-        after: compacted.messages.length,
-        kept: Math.max(0, compacted.messages.length - 1),
-      }));
+      if (!silent) {
+        Alert.alert(tRef.current('chat.settings.compactTitle'), tRef.current('chat.settings.compactDone', {
+          before: meaningful,
+          after: compacted.messages.length,
+          kept: Math.max(0, compacted.messages.length - 1),
+        }));
+      }
       return { ok: true, before: meaningful, after: compacted.messages.length };
     } catch (error) {
       // 错误详情里可能带请求头：只写进控制台前先脱敏，界面只给通用文案。
       const detail = maskSecrets(String((error && error.message) || error));
       if (typeof console !== 'undefined' && console.warn) console.warn('[compact] failed', detail);
-      Alert.alert(tRef.current('chat.settings.compactTitle'), tRef.current('chat.settings.compactFail'));
+      if (!silent) Alert.alert(tRef.current('chat.settings.compactTitle'), tRef.current('chat.settings.compactFail'));
       return { ok: false, reason: 'failed' };
     } finally {
       busyRef.current = false;

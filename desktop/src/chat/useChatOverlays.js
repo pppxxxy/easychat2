@@ -14,6 +14,7 @@ const INITIAL_OVERLAYS = {
   fullScreen: false,
   summary: false,
   voiceSettings: false,
+  chatSettings: false,
 };
 
 export default function useChatOverlays() {

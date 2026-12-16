@@ -26,6 +26,7 @@ import { getVectorMemoryConfig } from '../../../src/storage/vector.js';
 import { getApiConfigs, capabilitiesForModel, getActiveModel } from '../../../src/storage/apiConfigs.js';
 import { computeContextUsage, resolveContextWindow } from '../../../src/chat/contextUsage.js';
 import { getUserProfile } from '../../../src/storage/personas.js';
+import { normalizeCompactionFocus } from '../../../src/chat/compaction.js';
 import { useTranslation } from '../../../src/i18n/I18nContext.js';
 import { Alert } from '../platform/alert.js';
 
@@ -48,7 +49,7 @@ export default function useDesktopMemorySummary({
   const [summarizing, setSummarizing] = useState(false);
   const summarizingRef = useRef(false);
 
-  const summarize = useCallback(async ({ session, list, manual = true } = {}) => {
+  const summarize = useCallback(async ({ session, list, manual = true, focus = '' } = {}) => {
     if (summarizingRef.current) return { ok: false, reason: 'busy' };
     const currentSession = session
       || (Array.isArray(sessionsRef.current) ? sessionsRef.current : [])
@@ -103,7 +104,7 @@ export default function useDesktopMemorySummary({
         updateCharacter,
         userName: String((userProfile && userProfile.userName) || ''),
         scoped,
-        focus: '',
+        focus: normalizeCompactionFocus(focus),
         maxEntries: memorySettings && memorySettings.maxEntries,
         expectedConfigId: summaryConfig.id,
         expectedConfigFingerprint: summaryConfig.fingerprint,
