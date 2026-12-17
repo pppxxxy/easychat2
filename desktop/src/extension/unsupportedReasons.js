@@ -18,8 +18,6 @@ export const UNAVAILABLE_REASONS = Object.freeze({
   scheduledTasks: 'desktop.unsupported.scheduled',
   // 依赖 llama.cpp 原生绑定与 mmap 权重的移动端集成。
   localModels: 'desktop.unsupported.localModels',
-  // 工作区工具需要沙箱化的 shell / 文件系统写权限模型，桌面尚未建立该授权面。
-  workspaceTools: 'desktop.unsupported.workspace',
 });
 
 export const UNAVAILABLE_IDS = Object.freeze(Object.keys(UNAVAILABLE_REASONS));

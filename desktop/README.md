@@ -29,6 +29,14 @@ npm run smoke                  # 真实 Electron 全链路冒烟（截图写到 
 npm run dist                   # Windows NSIS + zip（需在 Windows 机器 / CI 上执行）
 ```
 
+## Agent 工作区（S40）
+
+顶栏新增「智能体」页：文件读写/搜索、PowerShell（或 bash）、Python、联网搜索/抓取、
+技能（SKILL.md）、MCP、子代理、todo/goal、审批与权限模式，均通过主进程 agent host
+执行。设计取舍与 DSH（DeepSeek Harness）选择性移植清单见
+[docs/agent-harness.md](docs/agent-harness.md)；第三方许可见
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
 ## 与 Android 的关系
 
 - 根 `package.json` 的 `main` 仍指向 Expo 入口；`desktop/` 是独立 package，

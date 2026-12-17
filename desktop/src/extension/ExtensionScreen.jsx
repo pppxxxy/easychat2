@@ -239,7 +239,6 @@ export default function ExtensionScreen({ palette, fonts, onOpen }) {
           {[
             { id: 'scheduledTasks', icon: '⏱', labelKey: 'desktop.entry.scheduled' },
             { id: 'localModels', icon: '🧠', labelKey: 'desktop.entry.localModels' },
-            { id: 'workspaceTools', icon: '🛠', labelKey: 'desktop.entry.workspace' },
           ].map(item => entryCard(item, true))}
         </div>
       </Card>

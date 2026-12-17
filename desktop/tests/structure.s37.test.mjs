@@ -74,15 +74,18 @@ test('待补 3：角色编辑草稿恢复（共享 save/take/clear）', () => {
 test('待补 4：未保存编辑的 tab 切换拦截（共享 shouldConfirmTabLeave）', () => {
   const edit = read('src', 'character', 'CharacterEditScreen.jsx');
   assert.ok(edit.includes('setCharacterEditGuard'), '编辑页应把脏态注册到共享信箱');
-  const app = read('src', 'provider', 'DesktopApp.jsx');
-  assert.ok(app.includes('getCharacterEditGuard'), '宿主应读取该信箱');
-  assert.ok(app.includes('shouldConfirmTabLeave'), '拦截判定应走共享纯函数');
+  // S40：标签栏抽到 HeaderTabs.jsx，拦截逻辑随迁（宿主 DesktopApp 仍渲染它）。
+  const tabs = read('src', 'provider', 'HeaderTabs.jsx');
+  assert.ok(tabs.includes('getCharacterEditGuard'), '宿主应读取该信箱');
+  assert.ok(tabs.includes('shouldConfirmTabLeave'), '拦截判定应走共享纯函数');
   // 三个动作齐全（留下 / 直接离开 / 保存并离开）。
   for (const key of ['app.tabLeave.stay', 'app.tabLeave.leave', 'app.tabLeave.saveAndLeave']) {
-    assert.ok(app.includes(key), `应有动作：${key}`);
+    assert.ok(tabs.includes(key), `应有动作：${key}`);
   }
   // 保存失败不能离开。
-  assert.ok(app.includes('if (saved) {'), '保存失败应留在原页');
+  assert.ok(tabs.includes('if (saved) onNavigate(tabId)'), '保存失败应留在原页');
+  const app = read('src', 'provider', 'DesktopApp.jsx');
+  assert.ok(app.includes('HeaderTabs'), '宿主应渲染 HeaderTabs');
 });
 
 test('待补 5：主动消息通知点击跳会话（主进程回传 target，渲染层导航）', () => {

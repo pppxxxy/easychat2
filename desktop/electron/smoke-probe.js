@@ -103,6 +103,7 @@
   let groupChat = { attempted: false };
   let surface = { attempted: false };
   let s36 = { attempted: false };
+  let agent = { attempted: false };
 
   if (MOCK_MODE) {
     // ---- S3：真实界面发一条消息 ----
@@ -695,6 +696,11 @@
     ? await globalThis.__easychat2RunS36Probe({ waitFor })
     : { attempted: false, skipped: true };
 
+  // ---- S40：桌面 Agent 宿主 + 独立 Agent 页 ----
+  agent = globalThis.__easychat2RunAgentProbe
+    ? await globalThis.__easychat2RunAgentProbe({ waitFor, bridge, mockMode: MOCK_MODE })
+    : { attempted: false, skipped: true };
+
   return {
     bridge: true,
     firstRun,
@@ -727,6 +733,7 @@
     newSession: MOCK_MODE ? newSession : { attempted: false, skipped: true },
     groupChat: MOCK_MODE ? groupChat : { attempted: false, skipped: true },
     surface: MOCK_MODE ? surface : { attempted: false, skipped: true },
+    agent,
     kilo,
   };
 })()

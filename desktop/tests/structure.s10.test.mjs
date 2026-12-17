@@ -25,10 +25,11 @@ const APP = read(DESKTOP, 'src', 'provider', 'DesktopApp.jsx');
 const SETTINGS = read(DESKTOP, 'src', 'settings', 'SettingsScreen.jsx');
 const MEMORY_LIST = read(DESKTOP, 'src', 'memory', 'MemoryListScreen.jsx');
 const MEMORY_SETTINGS = read(DESKTOP, 'src', 'settings', 'MemorySettingsCard.jsx');
+const HEADER_TABS = read(DESKTOP, 'src', 'provider', 'HeaderTabs.jsx');
 const MOBILE_APP = read(ROOT, 'App.js');
 const ROUTES = read(ROOT, 'src', 'navigation', 'routeNames.js');
 
-test('桌面顶栏与手机版同拓扑：五标签 + 新建会话，没有独立「会话」/「备份」按钮', () => {
+test('桌面顶栏与手机版同拓扑：核心五标签 + Agent 页 + 新建会话，没有独立「会话」/「备份」按钮', () => {
   // 手机版路由表：聊天 / 记忆 / 角色 / 扩展 / 设置
   for (const key of ['chat', 'memory', 'character', 'extension', 'settings']) {
     assert.ok(ROUTES.includes(`${key}:`), `手机路由表缺 ${key}`);
@@ -37,10 +38,11 @@ test('桌面顶栏与手机版同拓扑：五标签 + 新建会话，没有独�
   const mobileTabs = [...MOBILE_APP.matchAll(/Tab\.Screen name=\{ROUTE_NAMES\.([a-zA-Z]+)\}/g)]
     .map(match => match[1]);
   assert.deepEqual(mobileTabs, ['chat', 'memory', 'character', 'extension', 'settings']);
-  // 桌面顶栏标签集合与之一致。
+  // 桌面顶栏标签集合与之一致（S40：标签抽到 HeaderTabs，并新增桌面独有的 Agent 页）。
   for (const key of ['chat', 'character', 'memory', 'extension', 'settings']) {
-    assert.ok(APP.includes(`id: '${key}', label: t('app.tab.`), `桌面顶栏缺 ${key} 标签`);
+    assert.ok(HEADER_TABS.includes(`id: '${key}', label: t('app.tab.`), `桌面顶栏缺 ${key} 标签`);
   }
+  assert.ok(HEADER_TABS.includes("id: 'agent'") && HEADER_TABS.includes('desktop.agent.tab'), '桌面顶栏缺 Agent 页');
   // 曾经抢位的两个按钮必须消失。
   assert.equal(APP.includes("t('app.tab.sessions')"), false, '顶栏不应再有独立「会话」按钮');
   assert.equal(

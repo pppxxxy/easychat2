@@ -38,7 +38,8 @@ import { confirmCharacterDelete } from '../character/characterDeleteConfirm.js';
 import DisclaimerDialog from '../settings/DisclaimerDialog.jsx';
 import SettingsScreen from '../settings/SettingsScreen.jsx';
 import AnnouncementDialog, { useCachedAnnouncement, useStartupAnnouncement } from '../settings/AnnouncementDialog.jsx';
-import { getCharacterEditGuard, shouldConfirmTabLeave } from '../../../src/character/characterEditGuard.js';
+import AgentScreen from '../agent/AgentScreen.jsx';
+import HeaderTabs from './HeaderTabs.jsx';
 import ImportOverlay from '../character/ImportOverlay.jsx';
 import useDesktopNotificationJump from './useDesktopNotificationJump.js';
 import useDesktopFirstRunGate from './useDesktopFirstRunGate.js';
@@ -432,70 +433,26 @@ function Shell() {
           </span>
           {startupError ? <span style={{ color: palette.danger || '#ff8787', fontSize: fonts.scaled(12) }}>{String(startupError.title || 'startup error')}</span> : null}
           <span style={{ flex: 1 }} />
-          {[
-            { id: 'chat', label: t('app.tab.chat'), action: () => setView('chat') },
-            { id: 'character', label: t('app.tab.character'), action: () => setView('character') },
-            { id: 'memory', label: t('app.tab.memory'), action: () => setView('memory') },
-            { id: 'extension', label: t('app.tab.extension'), action: () => setView('extension') },
-            { id: 'settings', label: t('app.tab.settings'), action: () => setView('settings') },
-          ].map(tab => (
-            <button
-              key={tab.id}
-              type="button"
-              style={{ ...ghost, background: view === tab.id && !showBackup ? palette.surfaceAlt : 'transparent' }}
-              onClick={() => {
-                // 未保存编辑拦截：判定与手机 App.js 的 tabPress 共用
-                // shouldConfirmTabLeave（只在「角色编辑页 + 脏 + 目标不是角色页」时拦）。
-                const guard = getCharacterEditGuard();
-                if (shouldConfirmTabLeave({
-                  dirty: guard.dirty,
-                  currentName: '角色',
-                  targetName: tab.id === 'character' ? '角色' : tab.id,
-                })) {
-                  Alert.alert(
-                    t('app.tabLeave.title'),
-                    t('app.tabLeave.body'),
-                    [
-                      { text: t('app.tabLeave.stay'), style: 'cancel' },
-                      {
-                        text: t('app.tabLeave.leave'),
-                        onPress: () => {
-                          setView(tab.id);
-                          setShowBackup(false);
-                          setExtensionScreenId('');
-                        },
-                      },
-                      {
-                        text: t('app.tabLeave.saveAndLeave'),
-                        onPress: async () => {
-                          // 保存成功才离开；失败留在原页（与手机一致）。
-                          const saved = await guard.save();
-                          if (saved) {
-                            setView(tab.id);
-                            setShowBackup(false);
-                            setExtensionScreenId('');
-                          }
-                        },
-                      },
-                    ]
-                  );
-                  return;
-                }
-                setView(tab.id);
-                setShowBackup(false);
-                // 切走扩展页时回到扩展首页（手机上 Stack 也是这个行为）。
-                setExtensionScreenId('');
-              }}
-            >
-              {tab.label}
-            </button>
-          ))}
+          <HeaderTabs
+            view={view}
+            showBackup={showBackup}
+            t={t}
+            palette={palette}
+            ghost={ghost}
+            onNavigate={tabId => {
+              setView(tabId);
+              setShowBackup(false);
+              // 切走扩展页时回到扩展首页（手机上 Stack 也是这个行为）。
+              setExtensionScreenId('');
+            }}
+          />
           {/* 新建会话：与手机「聊天页 ⋯ → 新对话」同语义——**真的新建**一段，
               旧对话保留在「记忆」里。此前这里调 ensureCharacterSession，它遇到已有会话
               就只返回旧会话，按了等于没反应（手机版没有这个问题，故照它修）。
               现在改走「先选开场白、再建会话」：不带开场白建出来的会话
               greetingSelected=false，共享发送链路会**静默拒绝发送**（这是手机版
               靠开场白选择器规避的坑，桌面此前踩在上面）。 */}
+          {view === 'agent' ? null : (
           <button
             type="button"
             style={ghost}
@@ -522,9 +479,12 @@ function Shell() {
           >
             +
           </button>
+          )}
         </header>
 
-        {view === 'settings' ? (
+        {view === 'agent' ? (
+          <AgentScreen palette={palette} fonts={fonts} />
+        ) : view === 'settings' ? (
           <SettingsScreen
             palette={palette}
             fonts={fonts}

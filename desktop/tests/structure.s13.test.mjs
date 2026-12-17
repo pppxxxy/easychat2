@@ -74,12 +74,12 @@ test('「不可用」清单只含真正依赖系统能力的项', () => {
   //
   // S39：悬浮窗也已实现（置顶透明窗口 + desktopCapturer 整屏截图），
   // 所以它从清单里移除了。剩下四项仍是真正的不可移植。
-  const expected = ['pluginRuntime', 'scheduledTasks', 'localModels', 'workspaceTools'];
+  const expected = ['pluginRuntime', 'scheduledTasks', 'localModels'];
   for (const id of expected) {
     assert.ok(REASONS.includes(`${id}: '`), `不可用原因缺 ${id}`);
   }
   // 已实现的功能绝不能出现在不可用清单里（写错了会自相矛盾）。
-  for (const id of ['schedule', 'diary', 'moments', 'music', 'books', 'map', 'games', 'forge', 'image', 'proactive', 'screenWatch', 'plugins']) {
+  for (const id of ['schedule', 'diary', 'moments', 'music', 'books', 'map', 'games', 'forge', 'image', 'proactive', 'screenWatch', 'plugins', 'workspaceTools']) {
     assert.equal(
       new RegExp(`^\\s*${id}: '`, 'm').test(REASONS),
       false,

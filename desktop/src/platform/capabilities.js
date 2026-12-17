@@ -15,11 +15,13 @@ export const CAPABILITIES = Object.freeze({
   // 已由 platform/fetch.js + 主进程 multipart 通道解决（含目录白名单）。
   voiceTranscription: true,
   localModels: false,
-  workspaceTools: false,
-  shellCommands: false,
-  pythonExecution: false,
+  // 桌面 Agent 宿主（S40）：工作区文件、shell、Python、MCP 由主进程宿主 + 渲染层
+  // DSH 风格 harness 提供；这里的旧能力位同步为 true。
+  workspaceTools: true,
+  shellCommands: true,
+  pythonExecution: true,
   github: false,
-  mcp: false,
+  mcp: true,
   // 看屏幕：截**本应用**画面 → 视觉模型评论，走 webContents.capturePage（零权限）。
   // 跨应用截屏与悬浮窗（手机 MediaProjection + SYSTEM_ALERT_WINDOW）仍不可移植，
   // 但那是「看屏幕」的一个子能力（见 unsupportedReasons.screenOverlay），不是全部。

@@ -93,11 +93,17 @@ test('本地模型：确实不可移植（llama.rn 原生绑定 + 原生 API ser
   assert.ok(/^\s*localModels: '/m.test(REASONS), 'localModels 应仍列为不可用');
 });
 
-test('工作区工具：核心是 agent 交互外壳（属于排除范围，不是遗漏）', () => {
-  const chat = readRoot('src', 'workspace', 'screen', 'ChatPanel.js');
-  assert.ok(chat.includes('runAgentTurn'), '工作区主界面由 agent 驱动');
-  const native = readRoot('src', 'workspace', 'native.js');
-  assert.ok(/isShellAvailable|createShellRunner/.test(native), '工作区接线依赖原生 shell');
-  // 结论留痕：仍列为不可用，且文案要说明是 agent 工具域而非「懒得做」。
-  assert.ok(/^\s*workspaceTools: '/m.test(REASONS), 'workspaceTools 应仍列为不可用');
+test('工作区工具：桌面已有独立 Agent 宿主（DSH 风格 harness），不再是不可用项', () => {
+  // S40 改写：此前把工作区工具列进「不可用（属于排除范围）」。现在桌面版通过主进程
+  // agent host + 渲染层 harness 提供完整 agent（文件/shell/python/技能/MCP/子代理），
+  // 所以从不可用清单移除，并挂为顶栏独立页。
+  assert.ok(!/^\s*workspaceTools: '/m.test(REASONS), 'workspaceTools 不应再列为不可用');
+  const harness = read('src', 'agent', 'harness.js');
+  assert.ok(harness.includes('runAgentTurn'), '应有桌面 agent 循环');
+  const ipc = read('electron', 'ipc', 'agent.js');
+  assert.ok(ipc.includes('agent:shellExec') && ipc.includes('agent:sessionWrite'), '主进程应有 agent 宿主 IPC');
+  const shell = read('electron', 'agent', 'shellHost.js');
+  assert.ok(shell.includes('execShell') && shell.includes('jobKill'), '主进程应能执行 shell 与后台任务');
+  const tabs = read('src', 'provider', 'HeaderTabs.jsx');
+  assert.ok(tabs.includes("id: 'agent'"), '顶栏应有 Agent 独立页');
 });

@@ -44,6 +44,18 @@ ipcRenderer.on('notify:click', (event, payload) => {
   }
 });
 
+// agent 主进程事件（shell 流式输出 / 后台任务状态）广播给渲染层订阅者。
+const agentSubscribers = new Set();
+ipcRenderer.on('agent:event', (event, payload) => {
+  for (const subscriber of [...agentSubscribers]) {
+    try {
+      subscriber(payload);
+    } catch (error) {
+      // 订阅者异常不能打断其它订阅者。
+    }
+  }
+});
+
 const bridge = {
   app: {
     paths,
@@ -150,6 +162,40 @@ const bridge = {
     onEvent: subscriber => {
       httpSubscribers.add(subscriber);
       return () => httpSubscribers.delete(subscriber);
+    },
+  },
+  agent: {
+    env: () => invoke('agent:env'),
+    pickWorkspace: options => invoke('agent:pickWorkspace', options),
+    defaultWorkspace: () => invoke('agent:defaultWorkspace'),
+    read: payload => invoke('agent:read', payload),
+    write: payload => invoke('agent:write', payload),
+    edit: payload => invoke('agent:edit', payload),
+    applyPatch: payload => invoke('agent:applyPatch', payload),
+    glob: payload => invoke('agent:glob', payload),
+    grep: payload => invoke('agent:grep', payload),
+    listDir: payload => invoke('agent:listDir', payload),
+    resolvePath: payload => invoke('agent:resolvePath', payload),
+    instructions: payload => invoke('agent:instructions', payload),
+    skills: payload => invoke('agent:skills', payload),
+    skillRead: payload => invoke('agent:skillRead', payload),
+    shellExec: payload => invoke('agent:shellExec', payload),
+    pythonExec: payload => invoke('agent:pythonExec', payload),
+    cancel: callId => invoke('agent:cancel', callId),
+    jobList: () => invoke('agent:jobList'),
+    jobOutput: payload => invoke('agent:jobOutput', payload),
+    jobKill: payload => invoke('agent:jobKill', payload),
+    sessionList: () => invoke('agent:sessionList'),
+    sessionRead: id => invoke('agent:sessionRead', id),
+    sessionWrite: payload => invoke('agent:sessionWrite', payload),
+    sessionDelete: id => invoke('agent:sessionDelete', id),
+    mcpConnect: payload => invoke('agent:mcpConnect', payload),
+    mcpCall: payload => invoke('agent:mcpCall', payload),
+    mcpDisconnect: () => invoke('agent:mcpDisconnect'),
+    onEvent: subscriber => {
+      if (typeof subscriber !== 'function') return () => {};
+      agentSubscribers.add(subscriber);
+      return () => agentSubscribers.delete(subscriber);
     },
   },
 };

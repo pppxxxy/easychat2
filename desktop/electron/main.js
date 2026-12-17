@@ -25,6 +25,7 @@ import { registerNotifyIpc } from './ipc/notify.js';
 import { registerCaptureIpc } from './ipc/capture.js';
 import { registerDocxIpc } from './ipc/docx.js';
 import { registerOverlayIpc } from './ipc/overlay.js';
+import { registerAgentIpc } from './ipc/agent.js';
 import { buildEditableContextMenu, registerAppMenu } from './appMenu.js';
 import { DEFAULT_WINDOW, MIN_WINDOW, readWindowState, resolveBounds, writeWindowState } from './windowState.js';
 import * as smokeFixtures from './smoke-fixtures.js';
@@ -44,6 +45,7 @@ const SMOKE_PROBE_SURFACE = readFileSync(path.join(__dirname, 'smoke-probe-surfa
 const SMOKE_PROBE_SCREENS = readFileSync(path.join(__dirname, 'smoke-probe-screens.js'), 'utf8');
 // S36 探针：这一轮清单对照补齐的 7 个入口（设置搜索/自定义配色/播报/转写/更新说明/今日老婆）。
 const SMOKE_PROBE_S36 = readFileSync(path.join(__dirname, 'smoke-probe-s36.js'), 'utf8');
+const SMOKE_PROBE_AGENT = readFileSync(path.join(__dirname, 'smoke-probe-agent.js'), 'utf8');
 // 压力探针（EASYCHAT2_DESKTOP_STRESS=1）：在**同一个打包版**里造真实量级数据，
 // 量测写入/读回/渲染耗时与挂载气泡数。与冒烟分开：冒烟验功能，这里验数据量。
 const STRESS = process.env.EASYCHAT2_DESKTOP_STRESS === '1';
@@ -80,6 +82,7 @@ let overlayCtl = null;
 // 菜单栏文案（渲染层用 desktop.menu.* 词条算好后经 app:setMenuLabels 传入）。
 let menuLabels = null;
 let menuController = null;
+let agentHost = null;
 
 function userPaths() {
   const userData = app.getPath('userData');
@@ -380,6 +383,7 @@ function createWindow() {
       await mainWindow.webContents.executeJavaScript(SMOKE_PROBE_SURFACE, true);
       await mainWindow.webContents.executeJavaScript(SMOKE_PROBE_SCREENS, true);
       await mainWindow.webContents.executeJavaScript(SMOKE_PROBE_S36, true);
+      await mainWindow.webContents.executeJavaScript(SMOKE_PROBE_AGENT, true);
       // 把模式标记先写进渲染层：探针据此决定是否跳过依赖本地 mock 的段落。
       await mainWindow.webContents.executeJavaScript(
         `globalThis.__easychat2KiloLive = ${KILO_LIVE ? 'true' : 'false'};`,
@@ -504,6 +508,9 @@ function createWindow() {
         && probe.surface.autoBackupBytes > 0
         && probe.surface.globalSearchOk
         && probe.surface.presetPanelOk
+        && probe.agent
+        && probe.agent.attempted
+        && probe.agent.ok
       );
       const kiloOk = !!(
         baseOk
@@ -634,6 +641,12 @@ app.whenReady().then(() => {
     cacheRoot: paths.cacheRoot,
     defaults: dialogDefaults,
   });
+  // 桌面 Agent 宿主：工作区文件、shell/python、技能、会话、MCP。
+  agentHost = registerAgentIpc(ipcMain, {
+    dialog,
+    documentsRoot: paths.documentsRoot,
+    getWindow: () => mainWindow,
+  });
 
   // 同步路径（preload 需要在模块加载期拿到，documentDirectory 是同步读取的）。
   ipcMain.on('app:paths', event => {
@@ -758,6 +771,10 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   if (httpProxy) httpProxy.closeAll();
   if (fsService) fsService.closeAll();
+  if (agentHost) {
+    try { agentHost.shellHost.dispose(); } catch (error) {}
+    try { agentHost.mcpManager.disconnect(); } catch (error) {}
+  }
   // 悬浮窗是独立窗口：主窗关掉后它会让 window-all-closed 不触发，必须显式销毁。
   if (overlayCtl) overlayCtl.close();
 });

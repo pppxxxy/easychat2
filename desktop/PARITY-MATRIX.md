@@ -20,12 +20,12 @@
 | 区域 | 手机功能面 | 已对齐 | 平台差异 | 不适用 | Agent 排除 | 待补 |
 |---|---|---|---|---|---|
 | 全局 | 10 | 8 | 0 | 2 | 0 | 0 |
-| 聊天 | 32 | 28 | 1 | 0 | 3 | 0 |
+| 聊天 | 32 | 30 | 1 | 0 | 1 | 0 |
 | 记忆 | 10 | 10 | 0 | 0 | 0 | 0 |
 | 角色 | 22 | 20 | 2 | 0 | 0 | 0 |
 | 扩展 | 42 | 35 | 2 | 2 | 3 | 0 |
-| 设置 | 33 | 28 | 1 | 0 | 4 | 0 |
-| **合计** | **149** | **129** | **6** | **4** | **10** | **0** |
+| 设置 | 33 | 28 | 3 | 0 | 2 | 0 |
+| **合计** | **149** | **131** | **8** | **4** | **6** | **0** |
 
 > 手机上同一个弹层可能从多个入口进（免责声明、教程、预设、转写、本地模型、导入扩展），
 > 上表按「入口 × 区域」各计一次，与手机端排查时看到的入口数一致。
@@ -80,8 +80,8 @@
 | 运行中角色条 | `chat/RunningRunsBar.js` | `chat/RunningNoticeBar.jsx` | 已对齐 |
 | 图片消息操作（保存/存表情/引用/删除） | `ChatScreen.js:2247-2274` | `MessageActionsMenu` + `chat/saveImageAs.js` | 已对齐（S38 补「另存为」：相册的桌面等价物是系统另存为对话框） |
 | 本地模型中心（聊天入口） | `LocalModelPanel.js` | 无 | Agent 排除 |
-| 工具执行确认 | `chat/toolApproval.js` | 无 | Agent 排除 |
-| ask_user 选择询问 | `chat/askUserPrompt.js` | 无 | Agent 排除 |
+| 工具执行确认 | `chat/toolApproval.js` | `agent/toolRegistry.js` + `AgentApprovalCard.jsx` | 已对齐（S40：桌面 Agent 逐次/本会话/拒绝三态审批，无处理器时 fail-closed） |
+| ask_user 选择询问 | `chat/askUserPrompt.js` | `agent/tools/metaTools.js`（`ask_user_question`）+ `AgentQuestionCard.jsx` | 已对齐（S40：选项/多选/自定义/跳过，答案落盘） |
 | 应用内公告启动弹窗（聊天侧复用） | `AnnouncementStartup.js` | `AnnouncementDialog` | 已对齐（S36 补） |
 
 > 桌面形态说明（2026-12-07）：本会话统计 / 记忆总结 / 对话导出 / 语音设置 / 模型切换 / 思考切换
@@ -211,19 +211,19 @@
 | 备份与恢复 | `BackupPanel.js` | `backup/BackupPanel.jsx` | 已对齐（2026-12-16 复核补：导出可取消；导入后刷新外观） |
 | 全局预设 | `PresetPanel.js` | `settings/GlobalPresetCard.jsx` | 已对齐 |
 | 位置（手写坐标 + 分享/感知开关） | `worldMap/RealMapView.js` + `storage/location.js` | `settings/LocationCard.jsx` | 已对齐 |
-| 工作区（文件/终端/GitHub/历史） | `workspace/screen/WorkspaceScreen.js` | 无 | Agent 排除 |
+| 工作区（文件/终端/GitHub/历史） | `workspace/screen/WorkspaceScreen.js` | `agent/AgentScreen.jsx` + 主进程 agent host（`electron/agent/*`） | 平台差异（S40：桌面用独立 DSH 风格 Agent 页提供文件/搜索/shell/Python/技能/MCP/子代理/审批；GitHub 走 shell/git 与 MCP，没有独立文件历史回滚面板） |
 | GitHub 连接 | `settings/sections/GithubSection.js` | 无 | Agent 排除 |
-| MCP 服务器 / 内置 MCP Server | `settings/sections/McpServersSection.js` + `McpServerCard.js` | 无 | Agent 排除 |
+| MCP 服务器 / 内置 MCP Server | `settings/sections/McpServersSection.js` + `McpServerCard.js` | `electron/agent/mcpClient.js` + Agent 设置面板 | 平台差异（S40：桌面作为 MCP 客户端连接 stdio servers 并把工具注入 Agent；手机的自带 MCP Server 供外部连接未移植） |
 | 本地模型中心 | `LocalModelPanel.js` | 无 | Agent 排除 |
 
 ## 7. 待补项：0
 
-**矩阵内已无「待补」。** 手机端 149 个用户可达功能面全部落到下面四种状态之一：
+**矩阵内已无「待补」。** 手机端 149 个用户可达功能面全部落到下面四种状态之一（2026-12-18 复核补记：S40 为桌面补齐 DSH 风格 Agent，原 10 项 Agent 排除中 4 项移出：工具确认/ask_user 已对齐，工作区/MCP 以平台差异落地；剩余 6 项见下）：
 
-- **已对齐 129**：桌面有等价功能面，且判定/数据来自共享层（不是重写一份）。
-- **平台差异 6**：桌面有等价功能面，交互形态因平台不同（如相机→文件选择、系统分享→另存为）。
+- **已对齐 131**：桌面有等价功能面，且判定/数据来自共享层（不是重写一份）。
+- **平台差异 8**：桌面有等价功能面，交互形态因平台不同（如相机→文件选择、系统分享→另存为；S40 起含桌面独立 Agent 工作区与 MCP 客户端形态）。
 - **不适用 4**：依赖手机独有硬件/系统能力（生物识别、悬浮窗、无障碍、系统权限）。
-- **Agent 排除 10**：按本次任务范围排除（agent 运行时、MCP、插件运行时、工作区、本地模型）。
+- **Agent 排除 6**：按本次任务范围排除（定时任务引擎、插件运行时、导入扩展、GitHub 连接、本地模型 ×2）。
 
 ### 明确不做的（已在表中标为不适用 / Agent 排除，不属待补）
 

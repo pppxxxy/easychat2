@@ -105,7 +105,7 @@ test('剩余 4 项不适用仍成立（真平台限制）', () => {
   assert.ok(/disabled=\{[^}]*biometricUnavailable/.test(section), '开关应被禁用');
   // 无障碍服务 / 精确闹钟 / 电池优化：Android 专有，桌面无对应 API。
   const reasons = read('src', 'extension', 'unsupportedReasons.js');
-  for (const id of ['pluginRuntime', 'scheduledTasks', 'localModels', 'workspaceTools']) {
+  for (const id of ['pluginRuntime', 'scheduledTasks', 'localModels']) {
     assert.ok(reasons.includes(`${id}: '`), `仍应保留不可用项：${id}`);
   }
 });
