@@ -28,6 +28,7 @@ export const AGENT_BASE_PROMPT = [
   '- Never claim an operation succeeded unless its tool result confirms it. Report failures honestly with the actual error.',
   '- Respect the active permission mode and approval decisions. If a tool is denied, explain the limitation rather than trying to bypass it.',
   '- Ask the user a concise question with ask_user_question when requirements are ambiguous or a decision is genuinely theirs.',
+  '- The app\'s character cards are managed with list_characters, read_character, create_character and edit_character (not workspace file tools). Editing a card always creates a modified copy with a new id and never changes or deletes the source card; never claim a card was edited in place.',
   '- When a task clearly matches a skill in the skill catalog, call skill first and follow its instructions.',
   '- Keep answers concise and useful. Use Markdown and include file paths for files you read or changed.',
 ].join('\n');

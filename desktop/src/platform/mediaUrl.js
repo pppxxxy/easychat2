@@ -46,6 +46,12 @@ export function mediaUrl(uri) {
     else if (filePath.startsWith(`${directory}/`)) relative = filePath.slice(directory.length + 1);
     if (!relative) continue;
     const encoded = relative.split('/').map(segment => encodeURIComponent(segment)).join('/');
+    // Lite WebView2 shell maps the documents folder to a virtual HTTPS host and injects
+    // __EASYCHAT2_MEDIA_BASE__; the Electron shell keeps the custom easychat2-media:// URL.
+    const base = typeof globalThis !== 'undefined' && globalThis.__EASYCHAT2_MEDIA_BASE__
+      ? String(globalThis.__EASYCHAT2_MEDIA_BASE__).replace(/\/?$/, '/')
+      : '';
+    if (base) return `${base}${directory}/${encoded}`;
     return `${MEDIA_SCHEME}://media/${directory}/${encoded}`;
   }
   return null;

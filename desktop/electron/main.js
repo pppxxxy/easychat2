@@ -8,7 +8,6 @@
 // 适配层行为测试在 Node 里直接实例化同一份服务（见 desktop/tests/）。
 import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, protocol, safeStorage, screen, session, shell } from 'electron';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -28,7 +27,7 @@ import { registerOverlayIpc } from './ipc/overlay.js';
 import { registerAgentIpc } from './ipc/agent.js';
 import { buildEditableContextMenu, registerAppMenu } from './appMenu.js';
 import { DEFAULT_WINDOW, MIN_WINDOW, readWindowState, resolveBounds, writeWindowState } from './windowState.js';
-import * as smokeFixtures from './smoke-fixtures.js';
+import { startSmokeModelServer } from './smoke-model.js';
 import { toFileUrl } from './paths.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -50,15 +49,6 @@ const SMOKE_PROBE_AGENT = readFileSync(path.join(__dirname, 'smoke-probe-agent.j
 // 量测写入/读回/渲染耗时与挂载气泡数。与冒烟分开：冒烟验功能，这里验数据量。
 const STRESS = process.env.EASYCHAT2_DESKTOP_STRESS === '1';
 const STRESS_PROBE = readFileSync(path.join(__dirname, 'stress-probe.js'), 'utf8');
-// 冒烟夹具（模型回复正文）单独放文件：它们是测试数据，不是界面文案，且被 i18n 规则豁免。
-const {
-  SMOKE_REPLY,
-  MARKDOWN_SMOKE_REPLY,
-  RICH_HTML_SMOKE_REPLY,
-  GROUP_SCHEDULER_MARK,
-  buildGroupSchedulerReply,
-} = smokeFixtures;
-
 // 允许交给系统打开的外部 URL scheme（与共享层 classifyRichHtmlLink 的口径一致）。
 const EXTERNAL_URL_SCHEMES = new Set(['http:', 'https:', 'mailto:', 'tel:']);
 
@@ -126,79 +116,6 @@ function ensureDefaultArtwork(documentsRoot) {
       // 素材缺失不阻断启动：界面按「图片不可用」回退首字母头像。
     }
   }
-}
-
-// 冒烟用的本地 OpenAI 兼容 SSE 服务：固定回复 SMOKE_REPLY。
-// 端口随机（127.0.0.1:0），只监听本机，进程随冒烟退出。
-function startSmokeModelServer() {
-  const server = http.createServer((request, response) => {
-    console.log(`[smoke-model] ${request.method} ${request.url}`);
-    let requestBody = '';
-    request.on('data', chunk => {
-      requestBody += chunk;
-    });
-    request.on('error', error => console.log(`[smoke-model] request error: ${error.message}`));
-    request.on('end', () => {
-      // 只按**最后一条用户消息**选回复：整段 body 包含历史里的标记，用 body.includes
-      // 会让第一次渲染测试之后的每一轮都返回富 HTML。
-      let lastUserText = '';
-      let isScheduler = false;
-      try {
-        const parsed = JSON.parse(requestBody);
-        const messages = Array.isArray(parsed && parsed.messages) ? parsed.messages : [];
-        // 群聊调度器：系统提示里带标识，且要求只输出 JSON 名单。
-        isScheduler = messages.some(message => message && message.role === 'system'
-          && String(message.content || '').includes(GROUP_SCHEDULER_MARK));
-        for (let index = messages.length - 1; index >= 0; index -= 1) {
-          const message = messages[index];
-          if (!message || message.role !== 'user') continue;
-          const content = message.content;
-          lastUserText = typeof content === 'string'
-            ? content
-            : (Array.isArray(content)
-              ? content.map(part => String((part && part.text) || '')).join(' ')
-              : '');
-          break;
-        }
-      } catch (error) {
-        lastUserText = '';
-      }
-      let reply;
-      if (isScheduler) {
-        // 从 roster 行「- 名字: …」取前两个成员名回给调度器。
-        const rosterNames = [];
-        try {
-          const parsed = JSON.parse(requestBody);
-          const nl = String.fromCharCode(10);
-          const sys = (parsed.messages || []).map(message => String((message && message.content) || '')).join(nl);
-          for (const line of sys.split(nl)) {
-            const match = line.match(/^- ([^:]+):/);
-            if (match) rosterNames.push(match[1].trim());
-          }
-        } catch (error) {}
-        reply = buildGroupSchedulerReply(rosterNames);
-      } else if (lastUserText.includes('富HTML测试')) {
-        reply = RICH_HTML_SMOKE_REPLY;
-      } else if (lastUserText.includes('渲染测试')) {
-        reply = MARKDOWN_SMOKE_REPLY;
-      } else {
-        reply = SMOKE_REPLY;
-      }
-      // SSE 块以两个换行结尾；用 fromCharCode 构造，避免转义层级（源码可读、零歧义）。
-      const separator = String.fromCharCode(10) + String.fromCharCode(10);
-      const event = payload => 'data: ' + JSON.stringify(payload) + separator;
-      response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
-      response.write(event({ choices: [{ delta: { content: reply } }] }));
-      response.write(event({ choices: [{ delta: {}, finish_reason: 'stop' }] }));
-      response.write('data: [DONE]' + separator);
-      response.end();
-    });
-  });
-  return new Promise(resolve => {
-    server.listen(0, '127.0.0.1', () => {
-      resolve({ server, baseUrl: 'http://127.0.0.1:' + server.address().port + '/v1' });
-    });
-  });
 }
 
 function seedSmokeApiConfig(kvStore, baseUrl) {  // 存储形状与 src/storage/apiConfigs.js 一致：{ configs, activeId }。
@@ -578,6 +495,8 @@ app.whenReady().then(() => {
   const kvStore = createKvStore({ root: path.join(paths.userData, 'kv') });
   if (SMOKE) {
     seedSmokeSticker(paths.documentsRoot, kvStore);
+    // Agent 冒烟会触发 edit_character（写入类工具）：审批设为 auto 才能无人值守跑完。
+    kvStore.set('@easychat2_desktop_agent_settings_v1', JSON.stringify({ approval: 'auto', maxRounds: 24 }));
     // Kilo 实时模式不启动本地 mock：请求必须真的出网。
     if (KILO_LIVE) seedSmokeApiConfig(kvStore, '');
     else startSmokeModelServer().then(({ baseUrl }) => {

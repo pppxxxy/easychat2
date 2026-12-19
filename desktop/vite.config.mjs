@@ -99,6 +99,6 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     target: 'chrome126',
-    sourcemap: true,
+    sourcemap: process.env.EASYCHAT2_SOURCEMAP === '1',
   },
 });

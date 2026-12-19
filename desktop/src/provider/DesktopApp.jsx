@@ -25,6 +25,7 @@ import {
 import BackupPanel from '../backup/BackupPanel.jsx';
 import { applyCharacterCard, pickCharacterCard } from '../backup/services.js';
 import { decodeCardShareCode } from '../../../src/share/cardShare.js';
+import { useCharacterLibrarySync } from '../../../src/context/useCharacterLibrarySync.js';
 import CharacterEditScreen from '../character/CharacterEditScreen.jsx';
 import CharacterLibraryScreen from '../character/CharacterLibraryScreen.jsx';
 import ExtensionScreen, { extensionLabelKey } from '../extension/ExtensionScreen.jsx';
@@ -88,6 +89,9 @@ function Shell() {
     refreshAppData,
     setPendingTarget,
   } = useApp();
+  // Agent 的 create_character / edit_character 直接写存储，绕开 React 状态；
+  // 写入成功后通过共享通知缝让界面重读角色库（与手机端同一个机制）。
+  useCharacterLibrarySync(refreshAppData);
   const [busy, setBusy] = useState('');
   // 导入进度遮罩：解析大卡期间界面必须有反馈，否则用户会以为点坏了再点一次。
   // 阶段只有 reading → saving 两档（与手机 CharacterEntryModals 一致）。

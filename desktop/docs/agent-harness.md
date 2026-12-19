@@ -39,6 +39,7 @@ JSONL v4 Session、PTY、LSP、Office、PTC、CUA……），npm 安装后 `node
 | `mcp/mcp-client` | `electron/agent/mcpClient.js` + 设置面板 | stdio JSON-RPC：initialize → tools/list → tools/call；每个 server 独立失败；工具名 `mcp__server__tool` |
 | `spill` / 结果裁剪与 compaction | `toolRegistry.truncateToolText` + `pruneOldToolResults` + `compactAgentSession` | 旧工具结果先截断、超阈值再模型摘要压缩；压缩事件带 `upToSeq`，投影自动跳过旧事件 |
 | 工具展示 vocabulary（generic/terminal/diff/read/search/web） | `AgentToolCard.jsx` | 终端输出、行级 diff、带行号阅读、搜索分组、网页来源；统一卡片，不把原始 JSON 直接糊给用户 |
+| 角色卡工具（与手机端同一契约） | `src/agent/tools/characterTools.js` | `list_characters / read_character / create_character / edit_character` 直接读写 App 角色库：**只增不减**（无删卡工具）、**改卡 = 复制后改副本**（源卡逐字节不动）、整库读改写带 revision 校验与「不得丢卡」最后闸门；写入成功后经 `characterLibrarySync` 通知界面重读角色库 |
 
 ## 3. 明确没有移植的部分
 
@@ -60,6 +61,8 @@ JSONL v4 Session、PTY、LSP、Office、PTC、CUA……），npm 安装后 `node
   API 配置）、工具管线、审批/提问/会话 UI。流式 shell 输出经 `agent:event` 回到卡片。
 - **路径**：所有文件工具先 `resolve` 成绝对路径并校验位于 workspace 内；
   `full-access` 才允许越界。越界错误是 `PATH_OUTSIDE_WORKSPACE`，不会静默改写。
+- **角色卡**：读写的是 App 角色库（AsyncStorage / kv），不是工作区文件。写操作同样走
+  权限模式与审批（`read-only` 拒绝、`ask` 逐次确认），且永不提供删卡工具。
 - **审批**：`workspace-write` 下写文件 / shell / Python / 非只读 MCP 默认要审批；
   `read-only` 直接拒绝这些工具；没有审批回调时按拒绝处理（fail-closed）。
 - **网络**：`web_fetch` 拒绝 loopback/私网与重定向到私网；未知域名必须经用户批准一次；
@@ -74,9 +77,10 @@ desktop/electron/agent/       主进程能力（workspaceFs / shellHost / skills
 desktop/electron/ipc/agent.js agent IPC 注册与事件流
 desktop/electron/preload.cjs  window.easychat2.agent
 desktop/src/agent/            harness / 工具 / 会话模型 / 系统提示 / React 页面
-desktop/src/agent/tools/      fs / exec / web / meta / mcp 工具定义
-desktop/tests/agent/          30 个 Node 测试（路径边界、patch、shell、MCP 命名、工具管线、loop、子代理、压缩）
-desktop/electron/smoke-probe-agent.js 真实 Electron 冒烟：Agent 页 + IPC + 一次完整模型回合
+desktop/src/agent/tools/      fs / character / exec / web / meta / mcp 工具定义
+desktop/lite/src/             轻量 WebView2 外壳的同套主进程能力（C# 重写，见 docs/lite-shell.md）
+desktop/tests/agent/          Node 测试（路径边界、patch、shell、MCP 命名、工具管线、loop、子代理、压缩、角色卡工具）
+desktop/electron/smoke-probe-agent.js 真实冒烟：Agent 页 + IPC + 模型回合 + edit_character 复制角色卡
 ```
 
 ## 6. 与 EasyChat2 现有能力的关系
@@ -91,10 +95,10 @@ desktop/electron/smoke-probe-agent.js 真实 Electron 冒烟：Agent 页 + IPC +
 
 ## 7. 验证
 
-- `desktop/tests/agent`：30/30。
-- 桌面全量测试：527/527。
-- `npm run smoke`（真实 Electron）：`SMOKE_RESULT {"ok":true}`，其中 `agent.replySeen`、
-  `agent.sessionSaved`、`agent.shellOk` 等均为 true。
+- `desktop/tests/agent`：全部通过（含 `characterTools.test.mjs` 4 个用例）。
+- `npm run smoke`（真实 Electron）与 `npm run smoke:lite`（WebView2 轻量外壳）：
+  `SMOKE_RESULT {"ok":true}`；`agent.cardToolOk` / `agent.cardCopied` 验证 mock 模型调用
+  `edit_character` 后真的产出 `default-copy-1` 且源卡未改。
 - `npm run lint` / `npx vite build` / `node scripts/guard-structure.mjs` 全部通过。
 
 ## 8. 后续可以继续加的（按收益排序）

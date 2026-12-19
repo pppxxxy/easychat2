@@ -26,14 +26,29 @@ npm run dev                    # Vite dev server（需在另一终端起 Electro
 npx vite build                 # 渲染层构建
 node --test tests/             # 适配层行为测试
 npm run smoke                  # 真实 Electron 全链路冒烟（截图写到 <userData>/smoke.png）
-npm run dist                   # Windows NSIS + zip（需在 Windows 机器 / CI 上执行）
+npm run dist:lite              # 轻量 Windows 外壳（WebView2 + .NET 4.8，约 9MB 目录 / 5MB zip）
+npm run smoke:lite             # 对轻量外壳跑同一套全量冒烟
+npm run dist                   # Electron NSIS + zip（对照/回退用，需在 Windows 上执行）
 ```
+
+## 轻量 Windows 外壳（默认 Windows 产物）
+
+Electron 运行时本身约 250MB，代码再精简也无法「轻 10 倍」。`desktop/lite/` 用
+WebView2 + .NET Framework 4.8 重写了外壳，复用同一份渲染层 `dist` 与同一套
+`window.easychat2` 桥契约、同一套 `%APPDATA%\EasyChat2` 数据：
+
+- 解包体积 **283 MB → 9.3 MB**，压缩包 **82 MB → 4.9 MB**（约 16–30× 更轻）；
+- 完整冒烟（聊天/渲染/附件/贴纸/备份/设置/角色/记忆/扩展/群聊/Agent + 改卡）通过；
+- 构建只需 Windows 自带的 .NET Framework 4.8 + C# 编译器，WebView2 SDK 已随仓库携带；
+- 细节、架构映射与差异见 [docs/lite-shell.md](docs/lite-shell.md)。
 
 ## Agent 工作区（S40）
 
 顶栏新增「智能体」页：文件读写/搜索、PowerShell（或 bash）、Python、联网搜索/抓取、
 技能（SKILL.md）、MCP、子代理、todo/goal、审批与权限模式，均通过主进程 agent host
-执行。设计取舍与 DSH（DeepSeek Harness）选择性移植清单见
+执行。Agent 还能直接读写 App 角色卡：`list_characters` / `read_character` /
+`create_character` / `edit_character`（只增不减，改卡 = 复制后改副本，源卡不动）。
+设计取舍与 DSH（DeepSeek Harness）选择性移植清单见
 [docs/agent-harness.md](docs/agent-harness.md)；第三方许可见
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 

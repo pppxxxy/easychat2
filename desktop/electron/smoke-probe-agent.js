@@ -69,6 +69,20 @@ async function runAgentProbe({ waitFor, bridge, mockMode }) {
             }
             await new Promise(resolve => setTimeout(resolve, 100));
           }
+          if (out.replySeen) {
+            // 角色卡工具链路：让 mock 模型调用 edit_character（复制默认卡并改名），
+            // 工具执行结果必须真的出现 default-copy-1，模型才回「角色卡已复制 OK」。
+            setter.call(textarea, '角色卡冒烟');
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+            const sendCard = await waitFor(() => Array.from(document.querySelectorAll('button'))
+              .find(button => (button.textContent === '发送' || button.textContent === 'Send') && !button.disabled), 5000);
+            if (sendCard) {
+              sendCard.click();
+              out.cardToolOk = !!(await waitFor(() => (document.body.innerText || '').includes('角色卡已复制 OK'), 30000));
+              const library = await bridge.kv.get('@easychat2_character_index');
+              out.cardCopied = String(library || '').includes('default-copy-1');
+            }
+          }
           if (!out.replySeen) {
             const sessionsNow = await bridge.agent.sessionList().catch(() => []);
             const latest = Array.isArray(sessionsNow) && sessionsNow[0] ? sessionsNow[0] : null;
@@ -91,7 +105,8 @@ async function runAgentProbe({ waitFor, bridge, mockMode }) {
     await new Promise(resolve => setTimeout(resolve, 300));
     out.ok = !!(out.tabFound && out.screenSeen && out.bridgeOk && out.workspace
       && out.fsOk && out.listOk && out.shellOk && out.sessionOk
-      && (!mockMode || (out.composerSeen && out.sendButtonSeen && out.replySeen && out.sessionSaved)));
+      && (!mockMode || (out.composerSeen && out.sendButtonSeen && out.replySeen && out.sessionSaved
+        && out.cardToolOk && out.cardCopied)));
   } catch (error) {
     out.ok = false;
     out.error = String((error && error.message) || error);
